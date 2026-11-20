@@ -1,0 +1,399 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+wan_if="${PISOWIFI_WAN_INTERFACE:-end0}"
+lan_if="${PISOWIFI_LAN_INTERFACE:-enx00e04c8809fb}"
+lan_address="10.0.0.1/24"
+lan_subnet="10.0.0.0/24"
+lan_ip="10.0.0.1"
+
+if [[ ${EUID} -ne 0 ]]; then
+    echo "Run this installer as root: sudo bash install.sh" >&2
+    exit 1
+fi
+
+if [[ -f /etc/pisowifi.env ]]; then
+    set -a
+    . /etc/pisowifi.env
+    set +a
+fi
+
+if [[ ! -f /etc/armbian-release ]]; then
+    echo "This installer expects Armbian." >&2
+    exit 1
+fi
+
+ndsctl_path="$(command -v ndsctl || true)"
+if [[ -z "${ndsctl_path}" || ! -x /usr/bin/opennds ]]; then
+    echo "Install OpenNDS first; /usr/bin/opennds and ndsctl are required." >&2
+    exit 1
+fi
+
+if [[ ! -f app.py || ! -f coin_reader.py || ! -f requirements.txt || ! -f templates/client.html || ! -f templates/admin.html ]]; then
+    echo "Run this script from the WIFI-NETSOFT project directory with its templates directory." >&2
+    exit 1
+fi
+
+if ! systemctl is-active --quiet systemd-networkd; then
+    echo "This installer requires systemd-networkd to be active." >&2
+    exit 1
+fi
+
+ip link show "${wan_if}" >/dev/null 2>&1 || {
+    echo "WAN interface ${wan_if} was not found." >&2
+    exit 1
+}
+ip link show "${lan_if}" >/dev/null 2>&1 || {
+    echo "AP-side interface ${lan_if} was not found." >&2
+    exit 1
+}
+
+wan_gateway="$(ip -4 route show default dev "${wan_if}" | awk 'NR == 1 {print $3}')"
+if [[ -z "${wan_gateway}" ]]; then
+    echo "No IPv4 default gateway was found on ${wan_if}; refusing to continue." >&2
+    exit 1
+fi
+
+python3 - "${lan_subnet}" <<'PY'
+import ipaddress
+import subprocess
+import sys
+
+lan = ipaddress.ip_network(sys.argv[1])
+routes = subprocess.run(
+    ["ip", "-4", "route"],
+    check=True,
+    capture_output=True,
+    text=True,
+).stdout
+for line in routes.splitlines():
+    destination = line.split()[0]
+    if destination == "default":
+        continue
+    try:
+        route = ipaddress.ip_network(destination, strict=False)
+    except ValueError:
+        route = ipaddress.ip_network(destination + "/32", strict=False)
+    if lan.overlaps(route):
+        raise SystemExit(
+            "The planned AP subnet {} overlaps existing route {}. "
+            "Choose a different AP subnet before installing.".format(lan, route)
+        )
+PY
+
+admin_cidrs="${PISOWIFI_ADMIN_CIDRS:-${PISOWIFI_ADMIN_CIDR:-192.168.0.0/24}}"
+if [[ ",${admin_cidrs}," != *",10.0.0.0/24,"* ]]; then
+    admin_cidrs="${admin_cidrs},10.0.0.0/24"
+fi
+read -r -p "Trusted admin networks, comma separated [${admin_cidrs}]: " entered_cidrs
+if [[ -n "${entered_cidrs}" ]]; then
+    admin_cidrs="${entered_cidrs}"
+fi
+admin_cidrs="$(
+python3 - "${admin_cidrs}" <<'PY'
+import ipaddress
+import sys
+
+values = [value.strip() for value in sys.argv[1].split(",")]
+if not values or any(not value for value in values):
+    raise SystemExit("Admin networks must be comma-separated CIDRs.")
+
+networks = []
+for value in values:
+    try:
+        network = ipaddress.ip_network(value, strict=False)
+    except ValueError as exc:
+        raise SystemExit("Invalid admin network CIDR: " + str(exc))
+    if network not in networks:
+        networks.append(network)
+
+ap_network = ipaddress.ip_network("10.0.0.0/24")
+if not any(
+    network.version == ap_network.version and ap_network.subnet_of(network)
+    for network in networks
+):
+    networks.append(ap_network)
+print(",".join(str(network) for network in networks))
+PY
+)"
+
+echo "Planned changes:"
+echo "  WAN: ${wan_if} (will not be reconfigured)"
+echo "  AP LAN: ${lan_if} at ${lan_address}"
+echo "  DHCP/DNS: 10.0.0.50-10.0.0.200"
+echo "  OpenNDS gateway: ${lan_if}; FAS port: 2080; secure level: 1"
+read -r -p "Apply these AP-side network changes? [y/N] " confirm
+case "${confirm}" in
+    y|Y|yes|YES) ;;
+    *) echo "Cancelled; no network configuration was changed."; exit 0 ;;
+esac
+
+backup_file() {
+    local path="$1"
+    if [[ -e "${path}" ]]; then
+        local backup_name="${path#/}"
+        backup_name="${backup_name//\//_}"
+        install -d -o root -g root -m 0700 /var/backups/pisowifi
+        cp -a "${path}" "/var/backups/pisowifi/${backup_name}.bak.$(date +%Y%m%d%H%M%S)"
+    fi
+}
+
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    dnsmasq gpiod nftables openssl python3-flask python3-venv python3-waitress sudo
+
+if ! id pisowifi >/dev/null 2>&1; then
+    useradd --system --home-dir /var/lib/pisowifi --create-home --shell /usr/sbin/nologin pisowifi
+fi
+
+install -d -o root -g root -m 0755 /opt/pisowifi /opt/pisowifi/templates
+install -o root -g root -m 0644 app.py coin_reader.py requirements.txt /opt/pisowifi/
+install -o root -g root -m 0644 templates/client.html templates/admin.html /opt/pisowifi/templates/
+python3 -m venv --system-site-packages /opt/pisowifi/venv
+install -d -o pisowifi -g pisowifi -m 0750 /var/lib/pisowifi
+
+secret_key="${PISOWIFI_SECRET_KEY:-$(openssl rand -hex 32)}"
+fas_key="${PISOWIFI_FAS_KEY:-$(openssl rand -hex 32)}"
+admin_password="${PISOWIFI_ADMIN_PASSWORD:-$(openssl rand -hex 12)}"
+coin_event_token="${PISOWIFI_COIN_EVENT_TOKEN:-$(openssl rand -hex 32)}"
+nft_path="$(command -v nft)"
+
+backup_file /etc/systemd/network/00-pisowifi-lan.network
+backup_file /etc/dnsmasq.d/pisowifi.conf
+backup_file /etc/config/opennds
+backup_file /etc/sysctl.d/90-pisowifi.conf
+backup_file /etc/pisowifi/nftables.conf
+backup_file /usr/local/sbin/pisowifi-nft-apply
+backup_file /etc/systemd/system/pisowifi-nat.service
+backup_file /usr/local/bin/pisowifi-deauth
+backup_file /etc/sudoers.d/pisowifi
+backup_file /etc/pisowifi-coin.env
+backup_file /etc/pisowifi.env
+backup_file /etc/systemd/system/pisowifi.service
+backup_file /etc/systemd/system/pisowifi-coin-reader.service
+
+install -d -o root -g root -m 0755 /etc/systemd/network /etc/dnsmasq.d /etc/config /etc/pisowifi
+
+cat > /etc/systemd/network/00-pisowifi-lan.network <<EOF
+[Match]
+Name=${lan_if}
+
+[Network]
+Address=${lan_address}
+ConfigureWithoutCarrier=yes
+IPv6AcceptRA=no
+EOF
+
+cat > /etc/dnsmasq.d/pisowifi.conf <<EOF
+interface=${lan_if}
+listen-address=${lan_ip}
+bind-dynamic
+except-interface=lo
+dhcp-authoritative
+dhcp-range=10.0.0.50,10.0.0.200,255.255.255.0,12h
+dhcp-option=option:router,${lan_ip}
+dhcp-option=option:dns-server,${lan_ip}
+server=${wan_gateway}
+domain-needed
+bogus-priv
+EOF
+
+cat > /etc/config/opennds <<EOF
+config opennds
+    option enabled '1'
+    option gatewayinterface '${lan_if}'
+    option fasport '2080'
+    option fas_secure_enabled '1'
+    option faskey '${fas_key}'
+    option faspath '/'
+    list users_to_router 'allow tcp port 2080'
+EOF
+
+cat > /etc/sysctl.d/90-pisowifi.conf <<'EOF'
+net.ipv4.ip_forward=1
+EOF
+sysctl -w net.ipv4.ip_forward=1
+
+cat > /etc/pisowifi/nftables.conf <<EOF
+table ip pisowifi_nat {
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        ip saddr ${lan_subnet} oifname "${wan_if}" masquerade
+    }
+}
+
+table inet pisowifi_guard {
+    chain forward {
+        type filter hook forward priority -10; policy accept;
+        iifname "${lan_if}" oifname "${wan_if}" ip daddr {
+            10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16
+        } drop
+    }
+}
+EOF
+
+cat > /usr/local/sbin/pisowifi-nft-apply <<EOF
+#!/bin/sh
+set -eu
+"${nft_path}" delete table ip pisowifi_nat 2>/dev/null || true
+"${nft_path}" delete table inet pisowifi_guard 2>/dev/null || true
+exec "${nft_path}" -f /etc/pisowifi/nftables.conf
+EOF
+chown root:root /usr/local/sbin/pisowifi-nft-apply
+chmod 0755 /usr/local/sbin/pisowifi-nft-apply
+
+cat > /etc/systemd/system/pisowifi-nat.service <<'EOF'
+[Unit]
+Description=Piso WiFi forwarding and NAT rules
+After=systemd-networkd.service network-online.target
+Wants=network-online.target
+Before=opennds.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/pisowifi-nft-apply
+ExecReload=/usr/local/sbin/pisowifi-nft-apply
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat > /usr/local/bin/pisowifi-deauth <<EOF
+#!/bin/sh
+set -eu
+if [ "\$#" -eq 1 ]; then
+    action=deauth
+    client="\$1"
+elif [ "\$#" -eq 2 ]; then
+    action="\$1"
+    client="\$2"
+else
+    exit 2
+fi
+case "\$action" in
+    auth|deauth|json) ;;
+    *) exit 2 ;;
+esac
+case "\$client" in
+    *[!0123456789abcdefABCDEF:]*|'') exit 2 ;;
+esac
+[ "\${#client}" -eq 17 ] || exit 2
+exec /usr/bin/sudo -n "${ndsctl_path}" "\$action" "\$client"
+EOF
+chown root:root /usr/local/bin/pisowifi-deauth
+chmod 0755 /usr/local/bin/pisowifi-deauth
+printf 'pisowifi ALL=(root) NOPASSWD: %s auth *, %s deauth *, %s json *\n' \
+    "${ndsctl_path}" "${ndsctl_path}" "${ndsctl_path}" > /etc/sudoers.d/pisowifi
+chmod 0440 /etc/sudoers.d/pisowifi
+visudo -cf /etc/sudoers.d/pisowifi
+
+umask 077
+cat > /etc/pisowifi.env <<EOF
+PISOWIFI_SECRET_KEY=${secret_key}
+PISOWIFI_FAS_KEY=${fas_key}
+PISOWIFI_ADMIN_PASSWORD=${admin_password}
+PISOWIFI_ADMIN_CIDRS=${admin_cidrs}
+PISOWIFI_ALLOW_TEST_COINS=0
+PISOWIFI_COIN_READER_ENABLED=1
+PISOWIFI_DATABASE=/var/lib/pisowifi/pisowifi.sqlite3
+PISOWIFI_COIN_EVENT_TOKEN=${coin_event_token}
+PISOWIFI_NDSCTL=/usr/local/bin/pisowifi-deauth
+EOF
+chmod 0600 /etc/pisowifi.env
+
+cat > /etc/pisowifi-coin.env <<EOF
+PISOWIFI_COIN_EVENT_TOKEN=${coin_event_token}
+EOF
+chmod 0600 /etc/pisowifi-coin.env
+
+cat > /etc/systemd/system/pisowifi.service <<'EOF'
+[Unit]
+Description=Piso WiFi captive portal FAS
+After=network-online.target opennds.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pisowifi
+Group=pisowifi
+WorkingDirectory=/opt/pisowifi
+EnvironmentFile=/etc/pisowifi.env
+ExecStart=/opt/pisowifi/venv/bin/python /opt/pisowifi/app.py
+Restart=on-failure
+RestartSec=3
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat > /etc/systemd/system/pisowifi-coin-reader.service <<'EOF'
+[Unit]
+Description=Piso WiFi coin acceptor GPIO reader
+After=network-online.target pisowifi.service
+Requires=pisowifi.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/pisowifi
+EnvironmentFile=/etc/pisowifi-coin.env
+ExecStart=/usr/bin/python3 /opt/pisowifi/coin_reader.py
+Restart=on-failure
+RestartSec=2
+ProtectSystem=full
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+networkctl reload
+networkctl reconfigure "${lan_if}"
+for _ in $(seq 1 15); do
+    if ip -4 addr show dev "${lan_if}" | grep -q "${lan_ip}/24"; then
+        break
+    fi
+    sleep 1
+done
+if ! ip -4 addr show dev "${lan_if}" | grep -q "${lan_ip}/24"; then
+    echo "Failed to assign ${lan_address} to ${lan_if}; end0 was not changed." >&2
+    exit 1
+fi
+
+systemctl enable dnsmasq.service
+systemctl restart dnsmasq.service
+systemctl enable pisowifi-nat.service
+systemctl restart pisowifi-nat.service
+systemctl enable pisowifi.service
+if systemctl is-active --quiet pisowifi.service; then
+    systemctl restart pisowifi.service
+else
+    systemctl start pisowifi.service
+fi
+systemctl enable pisowifi-coin-reader.service
+systemctl restart pisowifi-coin-reader.service
+systemctl restart opennds.service
+if ! systemctl is-active --quiet opennds.service; then
+    echo "OpenNDS did not start. Recent logs:" >&2
+    journalctl -u opennds.service -n 40 --no-pager >&2 || true
+    exit 1
+fi
+
+echo
+echo "Piso WiFi portal and AP-side network are installed."
+echo "WAN ${wan_if} was not reconfigured."
+echo "AP gateway: ${lan_ip}; DHCP range: 10.0.0.50-10.0.0.200"
+echo "Admin URL: http://<Orange-Pi-management-IP>:2080/admin"
+echo "Admin username: admin"
+echo "Admin password: ${admin_password}"
+echo "OpenNDS FAS key: ${fas_key}"
+echo
+echo "The AP must be in bridge/AP mode with its own DHCP server disabled."
+echo "Coin reader: PA12, active-low pulses; ₱1=1, ₱5=5, ₱10=10."
+echo "Use a verified isolated, 3.3 V-compatible interface; never connect acceptor voltage directly to GPIO."

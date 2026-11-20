@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+  <title>Piso WiFi — My Session</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8fafc;background:#0b1220}
+    *{box-sizing:border-box}
+    body{min-height:100vh;margin:0;padding:1.25rem;display:grid;place-items:center;background:radial-gradient(ellipse at top,#1e3a5f,#0b1220 65%)}
+    main{width:min(100%,32rem);padding:clamp(1.25rem,5vw,2rem);border:1px solid #334155;border-radius:1.25rem;background:#111c2e;box-shadow:0 1.5rem 4rem #0006}
+    .top{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+    .brand{margin:0;color:#93c5fd;font-size:.8rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+    .admin{color:#bfdbfe}
+    h1{margin:.5rem 0 1.25rem;font-size:clamp(1.6rem,7vw,2rem)}
+    .status,.notice{padding:.85rem 1rem;border-radius:.75rem;background:#1e293b;color:#fcd34d;font-weight:700}
+    .timer{margin:.35rem 0 1.25rem;font-size:clamp(2rem,10vw,3rem);font-variant-numeric:tabular-nums;font-weight:800;text-align:center}
+    .speed{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin:1.25rem 0}
+    .metric,.rates{padding:1rem;border-radius:.75rem;background:#0b1220}
+    .metric span{display:block;color:#94a3b8;font-size:.85rem}
+    .metric strong{display:block;margin-top:.25rem;font-size:1.25rem}
+    .rates h2{margin:0 0 .65rem;font-size:1rem}
+    .rate{display:flex;justify-content:space-between;padding:.35rem 0;border-top:1px solid #334155}
+    .actions{display:grid;grid-template-columns:1fr 1fr;gap:.65rem;margin-top:1.25rem}
+    button,.browse{min-height:2.8rem;padding:.7rem;border:0;border-radius:.65rem;background:#2563eb;color:#fff;font:inherit;font-weight:700;text-align:center;text-decoration:none;cursor:pointer}
+    button:hover,.browse:hover{background:#1d4ed8}
+    button:disabled{background:#475569;cursor:not-allowed}
+    .danger{background:#991b1b}
+    .danger:hover{background:#7f1d1d}
+    .wide{grid-column:1/-1}
+    .hint{color:#cbd5e1;font-size:.9rem;line-height:1.5}
+  </style>
+</head>
+<body>
+  <main>
+    <div class="top">
+      <p class="brand">Piso WiFi</p>
+      <a class="admin" href="/admin">Admin</a>
+    </div>
+    <h1>My Wi-Fi session</h1>
+    <p id="status" class="status" role="status" aria-live="polite">{{ status|capitalize }}</p>
+    <p id="timer" class="timer" aria-label="Time remaining"></p>
+    <section class="speed" aria-label="Current connection speed">
+      <div class="metric"><span>Download</span><strong id="download-speed">0.000 Mbps</strong></div>
+      <div class="metric"><span>Upload</span><strong id="upload-speed">0.000 Mbps</strong></div>
+    </section>
+    <section class="rates" aria-labelledby="rates-title">
+      <h2 id="rates-title">Add time — coin rates</h2>
+      <div class="rate"><span>₱1</span><strong>{{ coin_rates["1"] }}</strong></div>
+      <div class="rate"><span>₱5</span><strong>{{ coin_rates["5"] }}</strong></div>
+      <div class="rate"><span>₱10</span><strong>{{ coin_rates["10"] }}</strong></div>
+    </section>
+    <p id="notice" class="notice">Insert another coin to add time. The physical coin reader is not connected yet, so credit will not increase until its PA12 input is integrated.</p>
+    <div class="actions">
+      <button id="pause" type="button">Pause</button>
+      <button id="resume" type="button">Continue</button>
+      <button id="end" class="danger wide" type="button">Remove time and end session</button>
+      <a class="browse wide" href="{{ origin }}">Continue browsing</a>
+    </div>
+    <p class="hint">Paused time is preserved. Ending the session disconnects you and forfeits the remaining time.</p>
+  </main>
+  <script>
+    const paymentId = {{ payment_id|tojson }};
+    const csrf = {{ csrf|tojson }};
+    const statusNode = document.getElementById("status");
+    const timerNode = document.getElementById("timer");
+    const noticeNode = document.getElementById("notice");
+    const pauseButton = document.getElementById("pause");
+    const resumeButton = document.getElementById("resume");
+    const endButton = document.getElementById("end");
+    let remainingSeconds = {{ remaining_seconds|int }};
+    let currentStatus = {{ status|tojson }};
+    let lastTick = Date.now();
+
+    function renderTimer() {
+      if (currentStatus === "credited") {
+        const now = Date.now();
+        remainingSeconds = Math.max(0, remainingSeconds - Math.floor((now - lastTick) / 1000));
+        lastTick = now;
+      }
+      const hours = Math.floor(remainingSeconds / 3600);
+      const minutes = Math.floor((remainingSeconds % 3600) / 60);
+      const seconds = remainingSeconds % 60;
+      timerNode.textContent = [hours, minutes, seconds].map(value => String(value).padStart(2, "0")).join(":");
+      pauseButton.disabled = currentStatus !== "credited";
+      resumeButton.disabled = currentStatus !== "paused";
+      endButton.disabled = !["credited", "paused", "waiting"].includes(currentStatus);
+    }
+
+    async function refresh() {
+      try {
+        const response = await fetch(`/api/payment/${encodeURIComponent(paymentId)}?metrics=1`, {cache: "no-store"});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Unable to update session");
+        currentStatus = data.status;
+        remainingSeconds = data.remaining_seconds || 0;
+        lastTick = Date.now();
+        statusNode.textContent = currentStatus === "credited" ? "Connected" : currentStatus;
+        document.getElementById("download-speed").textContent = `${Number(data.download_mbps || 0).toFixed(3)} Mbps`;
+        document.getElementById("upload-speed").textContent = `${Number(data.upload_mbps || 0).toFixed(3)} Mbps`;
+        if (currentStatus === "ended" || currentStatus === "expired") {
+          noticeNode.textContent = "This session has ended. Reconnect to start a new session.";
+          noticeNode.hidden = false;
+        }
+        renderTimer();
+      } catch (error) {
+        statusNode.textContent = error.message;
+      }
+    }
+
+    async function control(action) {
+      if (action === "end" && !window.confirm("End the session and forfeit all remaining time?")) return;
+      try {
+        const response = await fetch(`/api/payment/${encodeURIComponent(paymentId)}/${action}`, {
+          method: "POST",
+          headers: {"X-CSRF-Token": csrf}
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Unable to update session");
+        currentStatus = data.status;
+        remainingSeconds = data.remaining_seconds || 0;
+        lastTick = Date.now();
+        statusNode.textContent = currentStatus === "credited" ? "Connected" : currentStatus;
+        renderTimer();
+        await refresh();
+      } catch (error) {
+        statusNode.textContent = error.message;
+        await refresh();
+      }
+    }
+
+    pauseButton.addEventListener("click", () => control("pause"));
+    resumeButton.addEventListener("click", () => control("resume"));
+    endButton.addEventListener("click", () => control("end"));
+    renderTimer();
+    refresh();
+    window.setInterval(renderTimer, 1000);
+    window.setInterval(refresh, 3000);
+  </script>
+</body>
+</html>

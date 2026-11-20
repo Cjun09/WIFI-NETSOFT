@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Piso WiFi</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8fafc;background:#0b1220}
+    *{box-sizing:border-box}
+    body{min-height:100vh;margin:0;padding:1.25rem;display:grid;place-items:center;background:radial-gradient(ellipse at top,#1e3a5f,#0b1220 65%)}
+    main{width:min(100%,28rem);padding:2rem;border:1px solid #334155;border-radius:1.25rem;background:#111c2e;text-align:center;box-shadow:0 1.5rem 4rem #0006}
+    .brand{margin:0;color:#93c5fd;font-size:.8rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+    .coin{display:grid;width:5rem;height:5rem;margin:1.5rem auto 1rem;place-items:center;border:1px solid #fbbf24;border-radius:50%;background:#78350f44;color:#fbbf24;font-size:2.5rem}
+    h1{margin:.5rem 0;font-size:clamp(1.7rem,8vw,2.25rem)}
+    .intro,.hint{color:#cbd5e1;line-height:1.6}
+    .status{margin:1.5rem 0 .5rem;padding:.9rem 1rem;border-radius:.75rem;background:#1e293b;color:#fcd34d;font-weight:700}
+    #credit{min-height:1.5em;color:#86efac;font-weight:700}
+    .hint{margin-top:1.5rem;font-size:.9rem}
+    .rates{margin:1.5rem 0;padding:1rem;border-radius:.75rem;background:#0b1220;text-align:left}
+    .rates h2{margin:0 0 .75rem;font-size:1.1rem}
+    .rate{display:flex;justify-content:space-between;gap:1rem;padding:.45rem 0;border-top:1px solid #334155}
+    .coin-button{width:100%;padding:.9rem;border:0;border-radius:.7rem;background:#d97706;color:#111827;font:inherit;font-weight:800;cursor:pointer}
+    .coin-button:hover{background:#f59e0b}
+    .admin-banner{display:inline-block;margin-top:1.25rem;padding:.55rem .9rem;border:1px solid #475569;border-radius:999px;color:#cbd5e1;text-decoration:none}
+    .admin-banner:hover{background:#1e293b}
+  </style>
+</head>
+<body>
+  <main>
+    <p class="brand">Piso WiFi</p>
+    <a class="admin-banner" href="/admin">Admin</a>
+    <div class="coin" aria-hidden="true">₱</div>
+    <h1>Get connected</h1>
+    <p class="intro">Choose a coin rate and insert the matching coin.</p>
+    <section class="rates" aria-labelledby="rates-title">
+      <h2 id="rates-title">Coin rates</h2>
+      <div class="rate"><span>₱1</span><strong>{{ coin_rates["1"] }}</strong></div>
+      <div class="rate"><span>₱5</span><strong>{{ coin_rates["5"] }}</strong></div>
+      <div class="rate"><span>₱10</span><strong>{{ coin_rates["10"] }}</strong></div>
+    </section>
+    {% if coin_reader_enabled and payment_id and payment_id != "busy" %}
+    <p id="message" class="status" role="status" aria-live="polite">Coin reader active. Insert a coin in the physical slot.</p>
+    {% elif coin_reader_enabled %}
+    <p id="message" class="status" role="status" aria-live="polite">No payment session is active. Start captive sign-in before inserting a coin.</p>
+    {% else %}
+    <button class="coin-button" id="insert-coin" type="button">Insert coin</button>
+    <p id="message" class="status" role="status" aria-live="polite">Waiting for a coin…</p>
+    {% endif %}
+    <p id="credit"></p>
+    {% if coin_reader_enabled and payment_id and payment_id != "busy" %}
+    <p class="hint">Insert an accepted coin in the physical slot. Credit will be detected automatically; keep this page open.</p>
+    {% elif coin_reader_enabled %}
+    <p class="hint">Do not insert a coin until a payment session is active.</p>
+    {% else %}
+    <p class="hint">Coin reader hardware is not enabled yet. This button is informational only and does not record payment. Keep this page open while payment is being processed.</p>
+    {% endif %}
+    {% if no_session %}
+    <p class="hint">To begin sign-in, open a plain HTTP website such as http://neverssl.com while connected to this Wi-Fi.</p>
+    {% endif %}
+  </main>
+  <script>
+    const paymentId = {{ payment_id|tojson }};
+    const message = document.getElementById("message");
+    const credit = document.getElementById("credit");
+    const insertButton = document.getElementById("insert-coin");
+    if (insertButton) insertButton.addEventListener("click", () => {
+      message.textContent = "Coin reader is not active yet; no payment was recorded.";
+    });
+    async function checkPayment() {
+      try {
+        const response = await fetch(`/api/payment/${encodeURIComponent(paymentId)}`, {cache: "no-store"});
+        const state = await response.json();
+        if (!response.ok) throw new Error(state.error || "Could not check payment");
+        if (state.status === "credited" && state.auth_url) {
+          message.textContent = "Payment accepted. Connecting…";
+          window.location.replace(state.auth_url);
+          return;
+        }
+        if (state.status === "busy") {
+          message.textContent = "The coin slot is in use. Please wait.";
+          return;
+        }
+        if (state.status === "expired") {
+          message.textContent = "Payment window expired. Reconnect to try again.";
+          return;
+        }
+        if (state.credit_seconds > 0) {
+          credit.textContent = `Credit: ${Math.ceil(state.credit_seconds / 60)} minute(s)`;
+        }
+      } catch (error) {
+        message.textContent = error.message;
+      }
+      window.setTimeout(checkPayment, 1000);
+    }
+    if (paymentId) {
+      checkPayment();
+    } else {
+      message.textContent = "Open a plain HTTP website to start the captive sign-in.";
+    }
+  </script>
+</body>
+</html>

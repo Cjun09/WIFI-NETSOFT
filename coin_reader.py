@@ -69,7 +69,7 @@ def send_coin_event(denomination, token):
     except HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")
         if exc.code == 409:
-            LOG.warning("Coin pulse received without an active payment session")
+            LOG.warning("Coin pulse received without an active coin window")
             return
         raise RuntimeError(
             "Coin event API returned HTTP {}: {}".format(exc.code, body)

@@ -29,8 +29,8 @@ if [[ -z "${ndsctl_path}" || ! -x /usr/bin/opennds ]]; then
     exit 1
 fi
 
-if [[ ! -f app.py || ! -f coin_reader.py || ! -f requirements.txt || ! -f templates/client.html || ! -f templates/admin.html ]]; then
-    echo "Run this script from the WIFI-NETSOFT project directory with its templates directory." >&2
+if [[ ! -f app.py || ! -f coin_reader.py || ! -f redirect_server.py || ! -f requirements.txt || ! -f templates/client.html || ! -f templates/dashboard.html || ! -f templates/admin.html || ! -f static/611qz-emblem.png ]]; then
+    echo "Run this script from the WIFI-NETSOFT project directory with its templates and static directories." >&2
     exit 1
 fi
 
@@ -146,15 +146,18 @@ if ! id pisowifi >/dev/null 2>&1; then
     useradd --system --home-dir /var/lib/pisowifi --create-home --shell /usr/sbin/nologin pisowifi
 fi
 
-install -d -o root -g root -m 0755 /opt/pisowifi /opt/pisowifi/templates
-install -o root -g root -m 0644 app.py coin_reader.py requirements.txt /opt/pisowifi/
-install -o root -g root -m 0644 templates/client.html templates/admin.html /opt/pisowifi/templates/
+install -d -o root -g root -m 0755 /opt/pisowifi /opt/pisowifi/templates /opt/pisowifi/static
+install -o root -g root -m 0644 app.py coin_reader.py redirect_server.py requirements.txt /opt/pisowifi/
+install -o root -g root -m 0644 templates/client.html templates/dashboard.html templates/admin.html /opt/pisowifi/templates/
+install -o root -g root -m 0644 static/611qz-emblem.png /opt/pisowifi/static/
 python3 -m venv --system-site-packages /opt/pisowifi/venv
 install -d -o pisowifi -g pisowifi -m 0750 /var/lib/pisowifi
+install -d -o pisowifi -g pisowifi -m 0750 /var/lib/pisowifi/banner
 
 secret_key="${PISOWIFI_SECRET_KEY:-$(openssl rand -hex 32)}"
 fas_key="${PISOWIFI_FAS_KEY:-$(openssl rand -hex 32)}"
-admin_password="${PISOWIFI_ADMIN_PASSWORD:-$(openssl rand -hex 12)}"
+admin_username="${PISOWIFI_ADMIN_USERNAME:-611qz}"
+admin_password="${PISOWIFI_ADMIN_PASSWORD:-611qz}"
 coin_event_token="${PISOWIFI_COIN_EVENT_TOKEN:-$(openssl rand -hex 32)}"
 nft_path="$(command -v nft)"
 
@@ -170,6 +173,7 @@ backup_file /etc/sudoers.d/pisowifi
 backup_file /etc/pisowifi-coin.env
 backup_file /etc/pisowifi.env
 backup_file /etc/systemd/system/pisowifi.service
+backup_file /etc/systemd/system/pisowifi-redirect.service
 backup_file /etc/systemd/system/pisowifi-coin-reader.service
 
 install -d -o root -g root -m 0755 /etc/systemd/network /etc/dnsmasq.d /etc/config /etc/pisowifi
@@ -206,6 +210,8 @@ config opennds
     option fas_secure_enabled '1'
     option faskey '${fas_key}'
     option faspath '/'
+    option gatewayfqdn 'disable'
+    list users_to_router 'allow tcp port 80'
     list users_to_router 'allow tcp port 2080'
 EOF
 
@@ -292,10 +298,12 @@ umask 077
 cat > /etc/pisowifi.env <<EOF
 PISOWIFI_SECRET_KEY=${secret_key}
 PISOWIFI_FAS_KEY=${fas_key}
+PISOWIFI_ADMIN_USERNAME=${admin_username}
 PISOWIFI_ADMIN_PASSWORD=${admin_password}
 PISOWIFI_ADMIN_CIDRS=${admin_cidrs}
 PISOWIFI_ALLOW_TEST_COINS=0
 PISOWIFI_COIN_READER_ENABLED=1
+PISOWIFI_LAN_INTERFACE=${lan_if}
 PISOWIFI_DATABASE=/var/lib/pisowifi/pisowifi.sqlite3
 PISOWIFI_COIN_EVENT_TOKEN=${coin_event_token}
 PISOWIFI_NDSCTL=/usr/local/bin/pisowifi-deauth
@@ -324,6 +332,31 @@ Restart=on-failure
 RestartSec=3
 ProtectSystem=full
 ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat > /etc/systemd/system/pisowifi-redirect.service <<'EOF'
+[Unit]
+Description=Piso WiFi portal HTTP redirect
+After=network-online.target pisowifi.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pisowifi
+Group=pisowifi
+WorkingDirectory=/opt/pisowifi
+ExecStart=/opt/pisowifi/venv/bin/python /opt/pisowifi/redirect_server.py
+Restart=on-failure
+RestartSec=2
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target
@@ -376,6 +409,8 @@ if systemctl is-active --quiet pisowifi.service; then
 else
     systemctl start pisowifi.service
 fi
+systemctl enable pisowifi-redirect.service
+systemctl restart pisowifi-redirect.service
 systemctl enable pisowifi-coin-reader.service
 systemctl restart pisowifi-coin-reader.service
 systemctl restart opennds.service
@@ -389,9 +424,10 @@ echo
 echo "Piso WiFi portal and AP-side network are installed."
 echo "WAN ${wan_if} was not reconfigured."
 echo "AP gateway: ${lan_ip}; DHCP range: 10.0.0.50-10.0.0.200"
+echo "Portal URL: http://${lan_ip}/ redirects to http://${lan_ip}:2080/"
 echo "Admin URL: http://<Orange-Pi-management-IP>:2080/admin"
-echo "Admin username: admin"
-echo "Admin password: ${admin_password}"
+echo "Admin username: ${admin_username}"
+echo "Initial admin password: ${admin_password} (change required on first login if using the default)"
 echo "OpenNDS FAS key: ${fas_key}"
 echo
 echo "The AP must be in bridge/AP mode with its own DHCP server disabled."

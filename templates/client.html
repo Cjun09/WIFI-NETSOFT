@@ -4,75 +4,730 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Piso WiFi</title>
+  <title>Piso WiFi — Get connected</title>
   <style>
-    :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8fafc;background:#0b1220}
+    :root{
+      color-scheme:dark;
+      font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+      color:#f3f7fb;
+      background:#080f16;
+      font-synthesis:none;
+      text-rendering:optimizeLegibility;
+      --muted:#9aabba;
+      --line:#263746;
+      --panel:#101c26;
+      --blue:#8ebcff;
+      --gold:#f2c77d
+    }
     *{box-sizing:border-box}
-    body{min-height:100vh;margin:0;padding:1.25rem;display:grid;place-items:center;background:radial-gradient(ellipse at top,#1e3a5f,#0b1220 65%)}
-    main{width:min(100%,28rem);padding:2rem;border:1px solid #334155;border-radius:1.25rem;background:#111c2e;text-align:center;box-shadow:0 1.5rem 4rem #0006}
-    .brand{margin:0;color:#93c5fd;font-size:.8rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
-    .coin{display:grid;width:5rem;height:5rem;margin:1.5rem auto 1rem;place-items:center;border:1px solid #fbbf24;border-radius:50%;background:#78350f44;color:#fbbf24;font-size:2.5rem}
-    h1{margin:.5rem 0;font-size:clamp(1.7rem,8vw,2.25rem)}
-    .intro,.hint{color:#cbd5e1;line-height:1.6}
-    .status{margin:1.5rem 0 .5rem;padding:.9rem 1rem;border-radius:.75rem;background:#1e293b;color:#fcd34d;font-weight:700}
-    #credit{min-height:1.5em;color:#86efac;font-weight:700}
-    .hint{margin-top:1.5rem;font-size:.9rem}
-    .rates{margin:1.5rem 0;padding:1rem;border-radius:.75rem;background:#0b1220;text-align:left}
-    .rates h2{margin:0 0 .75rem;font-size:1.1rem}
-    .rate{display:flex;justify-content:space-between;gap:1rem;padding:.45rem 0;border-top:1px solid #334155}
-    .coin-button{width:100%;padding:.9rem;border:0;border-radius:.7rem;background:#d97706;color:#111827;font:inherit;font-weight:800;cursor:pointer}
-    .coin-button:hover{background:#f59e0b}
-    .admin-banner{display:inline-block;margin-top:1.25rem;padding:.55rem .9rem;border:1px solid #475569;border-radius:999px;color:#cbd5e1;text-decoration:none}
-    .admin-banner:hover{background:#1e293b}
+    body{
+      min-height:100vh;
+      min-height:100svh;
+      margin:0;
+      padding:clamp(1rem,4vw,3rem);
+      display:grid;
+      place-items:center;
+      background:
+        radial-gradient(ellipse at 12% 10%,#173b4d88,transparent 35rem),
+        radial-gradient(ellipse at 90% 90%,#232c4380,transparent 32rem),
+        #080f16
+    }
+    a{color:inherit}
+    .shell{
+      width:min(100%,64rem);
+      padding:clamp(1.25rem,4vw,3rem);
+      display:grid;
+      grid-template-columns:minmax(0,1.08fr) minmax(17rem,.92fr);
+      gap:clamp(1.5rem,4vw,3rem);
+      border:1px solid #293a48;
+      border-radius:1.75rem;
+      background:linear-gradient(145deg,#13212cfa,#0e1821fa);
+      box-shadow:0 2rem 6rem #0008, inset 0 1px #ffffff08
+    }
+    .topbar,.rates-section,.footer{grid-column:1/-1}
+    .topbar{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+    .brand{display:inline-flex;align-items:center;gap:.75rem;text-decoration:none}
+    .brand-mark{
+      width:2.6rem;
+      height:2.6rem;
+      display:grid;
+      place-items:center;
+      border:1px solid #48657b;
+      border-radius:.9rem;
+      background:linear-gradient(145deg,#254a61,#162b3b);
+      color:#d5eaff
+    }
+    .brand-mark svg{width:1.35rem;height:1.35rem}
+    .brand-name{display:block;font-size:1rem;font-weight:800;letter-spacing:.01em}
+    .brand-caption{display:block;margin-top:.08rem;color:var(--muted);font-size:.64rem;font-weight:700;letter-spacing:.15em}
+    .admin-link{
+      display:inline-flex;
+      align-items:center;
+      gap:.45rem;
+      padding:.6rem .85rem;
+      border:1px solid #344858;
+      border-radius:999px;
+      color:#c2d1dc;
+      font-size:.82rem;
+      font-weight:650;
+      text-decoration:none;
+      transition:background .18s ease,border-color .18s ease,color .18s ease
+    }
+    .admin-link:hover{border-color:#64809a;background:#1a2a37;color:#fff}
+    .admin-link:focus-visible{outline:3px solid #8ebcff;outline-offset:3px}
+    .admin-link svg{width:.9rem;height:.9rem}
+    .hero{align-self:center;padding:.5rem 0}
+    .eyebrow{
+      display:flex;
+      align-items:center;
+      gap:.55rem;
+      margin:0 0 1rem;
+      color:#a9c7dc;
+      font-size:.72rem;
+      font-weight:750;
+      letter-spacing:.16em;
+      text-transform:uppercase
+    }
+    .eyebrow-dot{width:.45rem;height:.45rem;border-radius:50%;background:#79d6ad;box-shadow:0 0 .8rem #79d6ad88}
+    h1{
+      max-width:12ch;
+      margin:0;
+      font-size:clamp(2.6rem,6.8vw,4.7rem);
+      font-weight:760;
+      letter-spacing:-.065em;
+      line-height:.98
+    }
+    h1 span{color:var(--blue)}
+    .intro{max-width:34rem;margin:1.25rem 0 0;color:#b1bfca;font-size:1rem;line-height:1.7}
+    .reader-note{
+      display:flex;
+      align-items:center;
+      gap:.75rem;
+      margin-top:1.7rem;
+      color:#d0dbe3;
+      font-size:.86rem;
+      line-height:1.5
+    }
+    .reader-note svg{width:1.2rem;height:1.2rem;flex:none;color:#94c8ed}
+    .payment-card{
+      position:relative;
+      min-height:20rem;
+      overflow:hidden;
+      padding:1.5rem;
+      display:flex;
+      flex-direction:column;
+      justify-content:space-between;
+      border:1px solid #314858;
+      border-radius:1.35rem;
+      background:
+        radial-gradient(ellipse at 50% 20%,#2b536844,transparent 55%),
+        linear-gradient(160deg,#172b39,#101b25 72%);
+      box-shadow:inset 0 1px #ffffff0b
+    }
+    .payment-card:after{
+      position:absolute;
+      right:-4.5rem;
+      bottom:-6.5rem;
+      width:14rem;
+      height:14rem;
+      border:1px solid #8ebcff12;
+      border-radius:50%;
+      box-shadow:0 0 0 1.5rem #8ebcff06,0 0 0 3rem #8ebcff04;
+      content:"";
+      pointer-events:none
+    }
+    .coin-art{
+      position:relative;
+      width:7.3rem;
+      height:7.3rem;
+      margin:.35rem auto 1.1rem;
+      display:grid;
+      place-items:center;
+      border:1px solid #ffe4a49c;
+      border-radius:50%;
+      background:radial-gradient(circle at 34% 27%,#ffe8b5,#e5af55 52%,#a76d2d 100%);
+      box-shadow:0 1rem 2.5rem #0007,inset 0 0 0 .35rem #fff2,inset 0 0 0 .48rem #9c652c66;
+      color:#613e20
+    }
+    .coin-art:before,.coin-art:after{position:absolute;border:1px solid #fff5;border-radius:50%;content:""}
+    .coin-art:before{inset:.7rem}
+    .coin-art:after{inset:1rem;border-color:#94622c55}
+    .coin-art span{position:relative;z-index:1;font-family:Georgia,serif;font-size:3.4rem;line-height:1}
+    .card-label{margin:0 0 .55rem;color:#adc1cf;font-size:.68rem;font-weight:750;letter-spacing:.15em;text-align:center;text-transform:uppercase}
+    .status{
+      position:relative;
+      z-index:1;
+      margin:0;
+      padding:.95rem 1rem .95rem 2.5rem;
+      border:1px solid #415361;
+      border-radius:.9rem;
+      background:#0b141dbb;
+      color:#f2f6f9;
+      font-size:.92rem;
+      font-weight:680;
+      line-height:1.5
+    }
+    .status:before{
+      position:absolute;
+      top:1.22rem;
+      left:1rem;
+      width:.55rem;
+      height:.55rem;
+      border-radius:50%;
+      background:var(--gold);
+      box-shadow:0 0 .8rem #f2c77d77;
+      content:""
+    }
+    #credit{position:relative;z-index:1;min-height:1.4em;margin:.55rem 0 0;color:#9be0bd;font-size:.85rem;font-weight:700;text-align:center}
+    .rates-section{padding-top:.25rem}
+    .section-heading{display:flex;align-items:end;justify-content:space-between;gap:1rem;margin-bottom:.85rem}
+    .section-heading h2{margin:0;font-size:1rem;font-weight:720;letter-spacing:-.015em}
+    .section-heading p{margin:0;color:var(--muted);font-size:.75rem}
+    .rates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem}
+    .rate{
+      min-width:0;
+      padding:1rem 1.1rem;
+      border:1px solid #2a3c4a;
+      border-radius:1rem;
+      background:linear-gradient(145deg,#172631,#111d27);
+      transition:transform .18s ease,border-color .18s ease,background .18s ease
+    }
+    .rate:hover{transform:translateY(-2px);border-color:#54718a;background:linear-gradient(145deg,#1b2d39,#14212c)}
+    .rate-top{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+    .rate-coin{color:var(--gold);font-size:.72rem;font-weight:750;letter-spacing:.04em}
+    .rate-mark{width:.45rem;height:.45rem;border:1px solid #9ab2c3;border-radius:50%}
+    .rate strong{display:block;margin-top:.55rem;font-size:clamp(1rem,2.4vw,1.3rem);font-weight:750;letter-spacing:-.025em}
+    .coin-action{margin-top:1rem}
+    .coin-button{
+      width:100%;
+      min-height:3.3rem;
+      border:0;
+      border-radius:.9rem;
+      background:linear-gradient(110deg,#f6ce83,#eab75f);
+      box-shadow:0 .6rem 1.5rem #d99a3933,inset 0 1px #fff9;
+      color:#35230f;
+      font:inherit;
+      font-size:1rem;
+      font-weight:800;
+      cursor:pointer;
+      transition:transform .16s ease,filter .16s ease
+    }
+    .coin-button:hover{transform:translateY(-1px);filter:brightness(1.06)}
+    .coin-button:focus-visible,.dialog-close:focus-visible{outline:3px solid #8ebcff;outline-offset:3px}
+    .coin-button:disabled{opacity:.55;cursor:wait;transform:none}
+    .coin-action-hint{margin:.55rem 0 0;color:var(--muted);font-size:.76rem;text-align:center}
+    .connect-button{width:100%;margin-top:.55rem;padding:.8rem 1rem;border:1px solid #6f9bc1;border-radius:.9rem;background:#1f4d70;color:#f3f8fc;font:inherit;font-weight:800;cursor:pointer}
+    .connect-button:hover{background:#28618b}
+    .connect-button:disabled{background:#334155;color:#94a3b8;cursor:not-allowed}
+    .coin-dialog{
+      width:min(calc(100% - 2rem),25rem);
+      padding:1.5rem;
+      border:1px solid #405667;
+      border-radius:1.25rem;
+      background:linear-gradient(155deg,#172b39,#0d1821);
+      box-shadow:0 2rem 5rem #000b;
+      color:#f3f7fb;
+      text-align:center
+    }
+    .coin-dialog::backdrop{background:#02070ccc;backdrop-filter:blur(5px)}
+    .dialog-top{display:flex;align-items:center;justify-content:space-between}
+    .dialog-coin{
+      width:2.8rem;height:2.8rem;display:grid;place-items:center;
+      border:1px solid #ffe4a988;border-radius:50%;
+      background:radial-gradient(circle at 35% 28%,#ffe8b5,#dba64e);
+      color:#613e20;font-family:Georgia,serif;font-size:1.6rem
+    }
+    .dialog-close{
+      width:2.25rem;height:2.25rem;border:1px solid #405260;border-radius:50%;
+      background:#ffffff08;color:#d4e0e8;font:inherit;font-size:1.15rem;cursor:pointer
+    }
+    .coin-dialog h2{margin:1rem 0 .4rem;font-size:1.5rem;letter-spacing:-.03em}
+    .coin-dialog p{color:#b4c3ce;font-size:.88rem;line-height:1.55}
+    .coin-dialog .dialog-copy{margin:.25rem 0 1.2rem}
+    .progress-track{
+      height:.65rem;overflow:hidden;border:1px solid #334956;border-radius:999px;
+      background:#08121a
+    }
+    .progress-track span{
+      display:block;width:100%;height:100%;border-radius:inherit;
+      background:linear-gradient(90deg,#8ebcff,#94e0bd);
+      transform-origin:left;transition:width .12s linear
+    }
+    .countdown{margin:.65rem 0 0!important;color:#edf4f8!important;font-variant-numeric:tabular-nums}
+    .countdown strong{color:#a7d6ff;font-size:1.15rem}
+    .footer{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:1rem;
+      padding-top:1rem;
+      border-top:1px solid #263744
+    }
+    .hint{max-width:52rem;margin:0;color:var(--muted);font-size:.79rem;line-height:1.55}
+    @media(max-width:680px){
+      body{padding:.75rem}
+      .shell{grid-template-columns:1fr;gap:1.35rem;padding:1.15rem;border-radius:1.25rem}
+      .topbar,.rates-section,.footer{grid-column:auto}
+      .hero{padding:.35rem 0 0}
+      h1{font-size:clamp(2.6rem,13vw,4rem)}
+      .intro{margin-top:.9rem}
+      .reader-note{margin-top:1.1rem}
+      .payment-card{min-height:17rem;padding:1.1rem}
+      .coin-art{width:6.25rem;height:6.25rem;margin:.1rem auto .8rem}
+      .coin-art span{font-size:3rem}
+      .rates{gap:.5rem}
+      .rate{padding:.8rem .7rem}
+      .rate strong{font-size:clamp(.85rem,3.8vw,1.1rem)}
+      .section-heading p{max-width:10rem;text-align:right}
+      .footer{align-items:flex-start}
+    }
+    @media(max-width:360px){
+      .rates{grid-template-columns:1fr}
+      .rate{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+      .rate strong{margin:0}
+    }
+    @media(prefers-reduced-motion:reduce){
+      *,*:before,*:after{scroll-behavior:auto!important;transition:none!important}
+    }
+    :root{
+      --neon-cyan:#36f4ff;
+      --neon-pink:#ff48d8;
+      --neon-violet:#9b70ff;
+      --neon-green:#65ffc1
+    }
+    body{
+      background:
+        radial-gradient(ellipse at 10% 12%,#11d7ff20,transparent 32rem),
+        radial-gradient(ellipse at 88% 84%,#ed39ec18,transparent 34rem),
+        #070914
+    }
+    .shell{
+      border:1px solid transparent;
+      background:linear-gradient(145deg,#111528f5,#0b0e1cf5) padding-box,
+        linear-gradient(125deg,#36f4ff,#815bff 48%,#ff48d8) border-box;
+      box-shadow:0 2rem 6rem #000a,0 0 2.5rem #815bff16,inset 0 1px #ffffff10
+    }
+    .brand-banner{
+      position:relative;
+      isolation:isolate;
+      grid-column:1/-1;
+      min-height:10rem;
+      overflow:hidden;
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:1rem;
+      padding:clamp(1.2rem,4vw,2rem);
+      border:1px solid transparent;
+      border-radius:1.25rem;
+      background:linear-gradient(110deg,#090d1bf5,#17112df2 58%,#111b2af5) padding-box,
+        linear-gradient(105deg,#36f4ff,#7957ff 48%,#ff48d8) border-box;
+      box-shadow:0 0 2rem #985bff20,inset 0 0 2rem #36f4ff0b
+    }
+    .brand-banner:before{
+      position:absolute;
+      z-index:1;
+      inset:0;
+      background:radial-gradient(ellipse at 78% 50%,#ff48d82a,transparent 27%),
+        radial-gradient(ellipse at 62% 50%,#36f4ff20,transparent 35%);
+      content:"";
+      pointer-events:none
+    }
+    .brand-banner.has-custom-banner:before{background:linear-gradient(90deg,#090d1bf0,#090d1bb3 58%,#090d1b4d)}
+    .brand-banner-image{position:absolute;z-index:0;inset:0;width:100%;height:100%;object-fit:cover}
+    .banner-copy{position:relative;z-index:2}
+    .banner-kicker{margin:0;color:#a6faff;font-size:.68rem;font-weight:800;letter-spacing:.2em}
+    .banner-wordmark{
+      margin:.15rem 0 -.15rem;
+      color:#fff;
+      font-size:clamp(2.4rem,8vw,4.2rem);
+      font-weight:950;
+      letter-spacing:-.08em;
+      line-height:1;
+      text-shadow:0 0 1rem #36f4ff77,0 0 2.2rem #ff48d866
+    }
+    .banner-subtitle{margin:.5rem 0 0;color:#ff9cec;font-size:.72rem;font-weight:850;letter-spacing:.32em}
+    .banner-emblem{
+      position:relative;
+      z-index:2;
+      width:clamp(4.5rem,13vw,7.2rem);
+      flex:none;
+      height:auto;
+      filter:drop-shadow(0 0 1rem #ff304b66)
+    }
+    .brand-mark{
+      border-color:#36f4ff70;
+      background:linear-gradient(145deg,#172e4a,#201535);
+      color:#a8fbff;
+      box-shadow:0 0 .9rem #36f4ff20
+    }
+    .admin-link{border-color:#765a9a;color:#e4d7ff;background:#171226}
+    .admin-link:hover{border-color:var(--neon-pink);background:#21162e;color:#fff}
+    .admin-link:focus-visible,.coin-button:focus-visible,.connect-button:focus-visible,
+    .dialog-close:focus-visible{outline:3px solid var(--neon-cyan);outline-offset:3px}
+    .eyebrow-dot{background:var(--neon-green);box-shadow:0 0 .8rem #65ffc199}
+    h1 span{
+      color:transparent;
+      background:linear-gradient(90deg,var(--neon-cyan),#b397ff,var(--neon-pink));
+      background-clip:text;
+      -webkit-background-clip:text
+    }
+    .payment-card{
+      border-color:#56427e;
+      background:radial-gradient(ellipse at 50% 18%,#804eff22,transparent 55%),
+        linear-gradient(160deg,#17182c,#0d1120 72%);
+      box-shadow:inset 0 1px #ffffff12,0 0 1.6rem #a34dff12
+    }
+    .coin-art{
+      border-color:#ff48d8aa;
+      background:radial-gradient(circle at 34% 27%,#fff,#81faff 42%,#9b70ff 76%,#ff48d8);
+      box-shadow:0 0 2.2rem #36f4ff45,inset 0 0 0 .35rem #fff3,inset 0 0 0 .48rem #803cff55;
+      color:#151327
+    }
+    .card-label,.rate-coin{color:#8ffaff}
+    .status{border-color:#5a487b;background:#090d1ddd}
+    .status:before{background:var(--neon-cyan);box-shadow:0 0 .8rem #36f4ff99}
+    #credit{color:var(--neon-green)}
+    .rate{
+      border-color:#3a385f;
+      background:linear-gradient(145deg,#19172b,#111322);
+      box-shadow:inset 0 1px #ffffff08
+    }
+    .rate:hover{border-color:#a44fff;background:linear-gradient(145deg,#211b38,#141527);box-shadow:0 0 1rem #a44fff20}
+    .rate-mark{border-color:var(--neon-pink);box-shadow:0 0 .5rem #ff48d888}
+    .coin-button,.connect-button{
+      border:1px solid #ffffff36;
+      background:linear-gradient(105deg,#36f4ff,#9270ff 52%,#ff48d8);
+      box-shadow:0 .55rem 1.6rem #8b45ff35,inset 0 1px #ffffff80;
+      color:#090b18
+    }
+    .coin-button:hover,.connect-button:hover{background:linear-gradient(105deg,#83faff,#b49cff 52%,#ff8be7);filter:brightness(1.05)}
+    .connect-button:disabled{border-color:#44425b;background:#29283b;color:#85849b;box-shadow:none}
+    .coin-action-hint,.hint{color:#a7aac2}
+    .coin-dialog{
+      border-color:#a34fff;
+      background:linear-gradient(155deg,#17162c,#0b0d1b);
+      box-shadow:0 0 2.5rem #9a45ff30,0 2rem 5rem #000c
+    }
+    .coin-dialog::backdrop{background:#030410d9}
+    .dialog-coin{
+      border-color:#36f4ff;
+      background:linear-gradient(140deg,#36f4ff,#9270ff,#ff48d8);
+      box-shadow:0 0 1rem #36f4ff40;
+      color:#111326
+    }
+    .dialog-close{border-color:#64477f;background:#171326}
+    .progress-track{border-color:#51406c;background:#090c18}
+    .progress-track span{background:linear-gradient(90deg,var(--neon-cyan),#9870ff,var(--neon-pink))}
+    .countdown strong{color:var(--neon-cyan)}
+    .footer{border-color:#3b3155}
+    @media(max-width:680px){
+      .brand-banner{min-height:8.5rem;padding:1.1rem}
+      .banner-emblem{width:4.7rem}
+      .banner-subtitle{letter-spacing:.2em}
+    }
+    @media(prefers-reduced-motion:reduce){
+      .rate:hover,.coin-button:hover{transform:none}
+    }
   </style>
 </head>
 <body>
-  <main>
-    <p class="brand">Piso WiFi</p>
-    <a class="admin-banner" href="/admin">Admin</a>
-    <div class="coin" aria-hidden="true">₱</div>
-    <h1>Get connected</h1>
-    <p class="intro">Choose a coin rate and insert the matching coin.</p>
-    <section class="rates" aria-labelledby="rates-title">
-      <h2 id="rates-title">Coin rates</h2>
-      <div class="rate"><span>₱1</span><strong>{{ coin_rates["1"] }}</strong></div>
-      <div class="rate"><span>₱5</span><strong>{{ coin_rates["5"] }}</strong></div>
-      <div class="rate"><span>₱10</span><strong>{{ coin_rates["10"] }}</strong></div>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Piso WiFi home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M3.5 9.2a13.2 13.2 0 0 1 17 0M6.8 12.5a8.1 8.1 0 0 1 10.4 0M10 15.8a3.1 3.1 0 0 1 4 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="12" cy="19" r="1.2" fill="currentColor"/>
+          </svg>
+        </span>
+        <span>
+          <span class="brand-name">Piso WiFi</span>
+          <span class="brand-caption">COMMUNITY INTERNET</span>
+        </span>
+      </a>
+      <a class="admin-link" href="/admin">
+        Admin
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M3 8h9m-4-4 4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </a>
+    </header>
+
+    <section class="brand-banner{% if custom_banner %} has-custom-banner{% endif %}" aria-label="611QZ Internet Solutions">
+      {% if custom_banner %}
+      <img class="brand-banner-image" src="{{ banner_url }}" alt="" aria-hidden="true">
+      {% endif %}
+      <div class="banner-copy">
+        <p class="banner-kicker">COMMUNITY WI-FI</p>
+        <p class="banner-wordmark">611QZ</p>
+        <p class="banner-subtitle">INTERNET SOLUTIONS</p>
+      </div>
+      {% if not custom_banner %}
+      <img class="banner-emblem" src="{{ banner_url }}" alt="" aria-hidden="true">
+      {% endif %}
     </section>
-    {% if coin_reader_enabled and payment_id and payment_id != "busy" %}
-    <p id="message" class="status" role="status" aria-live="polite">Coin reader active. Insert a coin in the physical slot.</p>
-    {% elif coin_reader_enabled %}
-    <p id="message" class="status" role="status" aria-live="polite">No payment session is active. Start captive sign-in before inserting a coin.</p>
-    {% else %}
-    <button class="coin-button" id="insert-coin" type="button">Insert coin</button>
-    <p id="message" class="status" role="status" aria-live="polite">Waiting for a coin…</p>
-    {% endif %}
-    <p id="credit"></p>
-    {% if coin_reader_enabled and payment_id and payment_id != "busy" %}
-    <p class="hint">Insert an accepted coin in the physical slot. Credit will be detected automatically; keep this page open.</p>
-    {% elif coin_reader_enabled %}
-    <p class="hint">Do not insert a coin until a payment session is active.</p>
-    {% else %}
-    <p class="hint">Coin reader hardware is not enabled yet. This button is informational only and does not record payment. Keep this page open while payment is being processed.</p>
-    {% endif %}
-    {% if no_session %}
-    <p class="hint">To begin sign-in, open a plain HTTP website such as http://neverssl.com while connected to this Wi-Fi.</p>
-    {% endif %}
+
+    <section class="hero" aria-labelledby="page-title">
+      <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Your neighborhood connection</p>
+      <h1 id="page-title">Get online.<br><span>Stay awhile.</span></h1>
+      <p class="intro">Press Insert Coin, add coins while the timer is open, then press Connect Now to go online.</p>
+      <div class="reader-note">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 3.5 19 6v5.1c0 4.1-2.7 7.7-7 9.4-4.3-1.7-7-5.3-7-9.4V6l7-2.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>Keep this page open while your payment is being processed.</span>
+      </div>
+    </section>
+
+    <section class="payment-card" aria-label="Payment status">
+      <div class="coin-art" aria-hidden="true"><span>₱</span></div>
+      <div>
+        <p class="card-label">Payment status</p>
+        {% if coin_reader_enabled and payment_id and payment_id != "busy" %}
+        <p id="message" class="status" role="status" aria-live="polite">Press Insert Coin, add coins while the timer is open, then press Connect Now.</p>
+        {% elif coin_reader_enabled %}
+        <p id="message" class="status" role="status" aria-live="polite">No payment session is active. Start captive sign-in before inserting a coin.</p>
+        {% else %}
+        <p id="message" class="status" role="status" aria-live="polite">Physical coin reader is disabled. No payment can be recorded.</p>
+        {% endif %}
+        <p id="credit" role="status" aria-label="Coins credited and time generated" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section class="rates-section" aria-labelledby="rates-title">
+      <div class="section-heading">
+        <h2 id="rates-title">Choose your time</h2>
+        <p>Simple rates, no surprises</p>
+      </div>
+      <div class="rates">
+        <div class="rate">
+          <div class="rate-top"><span class="rate-coin">₱1 coin</span><span class="rate-mark" aria-hidden="true"></span></div>
+          <strong>{{ coin_rates["1"] }}</strong>
+        </div>
+        <div class="rate">
+          <div class="rate-top"><span class="rate-coin">₱5 coin</span><span class="rate-mark" aria-hidden="true"></span></div>
+          <strong>{{ coin_rates["5"] }}</strong>
+        </div>
+        <div class="rate">
+          <div class="rate-top"><span class="rate-coin">₱10 coin</span><span class="rate-mark" aria-hidden="true"></span></div>
+          <strong>{{ coin_rates["10"] }}</strong>
+        </div>
+      </div>
+      {% if coin_reader_enabled and payment_id and payment_id != "busy" %}
+      <div class="coin-action">
+        <button class="coin-button" id="insert-coin" type="button">Insert Coin</button>
+        <button class="connect-button" id="connect-now" type="button" disabled>Connect Now</button>
+        <p class="coin-action-hint">Each accepted coin adds 10 seconds to the next-coin timer. Connect Now ends coin entry.</p>
+      </div>
+      {% endif %}
+    </section>
+
+    <footer class="footer">
+      {% if coin_reader_enabled and payment_id and payment_id != "busy" %}
+      <p class="hint">Press Insert Coin, add coins before the timer ends, then press Connect Now to go online.</p>
+      {% elif coin_reader_enabled %}
+      <p class="hint">Do not insert a coin until a payment session is active.</p>
+      {% else %}
+      <p class="hint">The physical coin reader must be enabled by the administrator before coins can be accepted.</p>
+      {% endif %}
+      {% if no_session %}
+      <p class="hint">To begin sign-in, open a plain HTTP website such as http://neverssl.com while connected to this Wi-Fi.</p>
+      {% endif %}
+    </footer>
   </main>
+  <dialog id="coin-dialog" class="coin-dialog" aria-labelledby="coin-dialog-title">
+    <div class="dialog-top">
+      <span class="dialog-coin" aria-hidden="true">₱</span>
+      <button class="dialog-close" id="close-coin-dialog" type="button" aria-label="Close coin prompt">×</button>
+    </div>
+    <h2 id="coin-dialog-title">Opening coin slot...</h2>
+    <p class="dialog-copy" id="coin-dialog-copy">Contacting the payment service. Please wait and do not insert a coin yet.</p>
+    <div class="progress-track" role="progressbar" aria-label="Time remaining to insert coin" aria-valuemin="0" aria-valuemax="30" aria-valuenow="0" hidden>
+      <span id="coin-progress"></span>
+    </div>
+    <p class="countdown" hidden><strong id="coin-countdown">30</strong> seconds remaining</p>
+    <button class="connect-button" id="dialog-connect-now" type="button" disabled>Connect Now</button>
+  </dialog>
   <script>
     const paymentId = {{ payment_id|tojson }};
+    const csrf = {{ csrf|tojson }};
     const message = document.getElementById("message");
     const credit = document.getElementById("credit");
     const insertButton = document.getElementById("insert-coin");
-    if (insertButton) insertButton.addEventListener("click", () => {
-      message.textContent = "Coin reader is not active yet; no payment was recorded.";
-    });
+    const connectButton = document.getElementById("connect-now");
+    const dialogConnectButton = document.getElementById("dialog-connect-now");
+    const coinDialog = document.getElementById("coin-dialog");
+    const coinDialogTitle = document.getElementById("coin-dialog-title");
+    const coinDialogCopy = document.getElementById("coin-dialog-copy");
+    const coinProgress = document.getElementById("coin-progress");
+    const coinCountdown = document.getElementById("coin-countdown");
+    const progressTrack = document.querySelector(".progress-track");
+    let coinWindowTimer = null;
+    let coinWindowEndsAt = 0;
+    let coinCreditBaseline = 0;
+    let currentCreditSeconds = 0;
+    let paymentExpired = false;
+
+    function showCoinDialog(title, copy) {
+      coinDialogTitle.textContent = title;
+      coinDialogCopy.textContent = copy;
+      progressTrack.hidden = true;
+      coinCountdown.parentElement.hidden = true;
+      if (!coinDialog.open) coinDialog.showModal();
+    }
+
+    function getErrorMessage(error) {
+      if (error instanceof TypeError) {
+        return "Cannot reach the payment service. Reconnect to the Piso WiFi portal and try again. Do not insert a coin yet.";
+      }
+      return error.message || "Could not open the coin slot. Please try again.";
+    }
+
+    function formatDuration(seconds) {
+      const totalMinutes = Math.floor(seconds / 60);
+      const hours = Math.floor(totalMinutes / 60);
+      const minutes = totalMinutes % 60;
+      const parts = [];
+      if (hours > 0) parts.push(`${hours} ${hours === 1 ? "hour" : "hours"}`);
+      if (minutes > 0) parts.push(`${minutes} ${minutes === 1 ? "minute" : "minutes"}`);
+      return parts.join(" ") || `${seconds} seconds`;
+    }
+
+    function updateCreditSummary(state) {
+      if (state.coin_count > 0) {
+        const coinLabel = state.coin_count === 1 ? "coin" : "coins";
+        credit.textContent = `${state.coin_count} ${coinLabel} credited · ${formatDuration(state.credit_seconds)} generated`;
+      }
+    }
+
+    function showReconnectAction() {
+      paymentExpired = true;
+      if (insertButton) {
+        insertButton.disabled = false;
+        insertButton.textContent = "Reconnect";
+      }
+      message.textContent = "Payment window expired. Tap Reconnect to start again.";
+    }
+
+    function stopCoinWindow() {
+      if (coinWindowTimer !== null) {
+        window.clearInterval(coinWindowTimer);
+        coinWindowTimer = null;
+      }
+      coinWindowEndsAt = 0;
+      if (coinDialog.open) coinDialog.close();
+    }
+
+    function showCoinWindow(seconds, afterCoin = false) {
+      if (coinWindowTimer !== null) window.clearInterval(coinWindowTimer);
+      const duration = Math.max(1, Number(seconds) || 30);
+      coinWindowEndsAt = performance.now() + duration * 1000;
+      insertButton.disabled = true;
+      coinDialogTitle.textContent = afterCoin ? "Insert another coin" : "Insert coin now";
+      coinDialogCopy.textContent = afterCoin
+        ? "Coin received. Add another within 10 seconds, or press Connect Now to finish."
+        : "Place a coin in the slot. Each accepted coin adds 10 seconds for another.";
+      progressTrack.hidden = false;
+      coinCountdown.parentElement.hidden = false;
+      if (!coinDialog.open) coinDialog.showModal();
+      const update = () => {
+        const millisecondsLeft = Math.max(0, coinWindowEndsAt - performance.now());
+        const secondsLeft = Math.ceil(millisecondsLeft / 1000);
+        coinCountdown.textContent = String(secondsLeft);
+        coinProgress.style.width = `${(millisecondsLeft / (duration * 1000)) * 100}%`;
+        progressTrack.setAttribute("aria-valuemax", String(duration));
+        progressTrack.setAttribute("aria-valuenow", String(secondsLeft));
+        message.textContent = `Insert a coin now. ${secondsLeft} seconds remaining.`;
+        if (millisecondsLeft <= 0) {
+          stopCoinWindow();
+          insertButton.disabled = false;
+          message.textContent = currentCreditSeconds > 0
+            ? "Coin entry paused. Press Connect Now or Insert Coin to continue."
+            : "No coin detected. Press Insert Coin to try again.";
+        }
+      };
+      update();
+      coinWindowTimer = window.setInterval(update, 100);
+    }
+
+    if (insertButton) {
+      insertButton.addEventListener("click", async () => {
+        if (paymentExpired) {
+          window.location.reload();
+          return;
+        }
+        insertButton.disabled = true;
+        showCoinDialog(
+          "Opening coin slot...",
+          "Contacting the payment service. Please wait and do not insert a coin yet."
+        );
+        try {
+          const response = await fetch(`/api/payment/${encodeURIComponent(paymentId)}/arm`, {
+            method: "POST",
+            headers: {"X-CSRF-Token": csrf}
+          });
+          let state = {};
+          try {
+            state = await response.json();
+          } catch (error) {
+            if (response.ok) throw new Error("Could not read the coin-slot response");
+          }
+          if (!response.ok) {
+            paymentExpired = ["payment_expired", "session_inactive"].includes(state.code);
+            throw new Error(state.error || "Could not open the coin slot");
+          }
+          currentCreditSeconds = state.credit_seconds;
+          coinCreditBaseline = state.credit_seconds;
+          updateCreditSummary(state);
+          showCoinWindow(state.expires_in, false);
+        } catch (error) {
+          if (paymentExpired) {
+            insertButton.disabled = false;
+            insertButton.textContent = "Reconnect";
+          } else {
+            insertButton.disabled = false;
+          }
+          const errorMessage = getErrorMessage(error);
+          showCoinDialog("Could not open coin slot", errorMessage);
+          message.textContent = errorMessage;
+        }
+      });
+    }
+    async function connectToInternet() {
+      if (connectButton) connectButton.disabled = true;
+      if (dialogConnectButton) dialogConnectButton.disabled = true;
+      if (insertButton) insertButton.disabled = true;
+      stopCoinWindow();
+      try {
+        const response = await fetch(`/api/payment/${encodeURIComponent(paymentId)}/connect`, {
+          method: "POST",
+          headers: {"X-CSRF-Token": csrf}
+        });
+        const state = await response.json();
+        if (!response.ok) throw new Error(state.error || "Could not connect");
+        message.textContent = "Connecting to the internet...";
+        window.location.replace(state.auth_url);
+      } catch (error) {
+        if (connectButton) connectButton.disabled = currentCreditSeconds <= 0;
+        if (dialogConnectButton) dialogConnectButton.disabled = currentCreditSeconds <= 0;
+        if (insertButton) insertButton.disabled = false;
+        message.textContent = getErrorMessage(error);
+      }
+    }
+    if (connectButton) connectButton.addEventListener("click", connectToInternet);
+    if (dialogConnectButton) dialogConnectButton.addEventListener("click", connectToInternet);
+    document.getElementById("close-coin-dialog").addEventListener("click", () => coinDialog.close());
+
     async function checkPayment() {
       try {
         const response = await fetch(`/api/payment/${encodeURIComponent(paymentId)}`, {cache: "no-store"});
         const state = await response.json();
         if (!response.ok) throw new Error(state.error || "Could not check payment");
+        updateCreditSummary(state);
         if (state.status === "credited" && state.auth_url) {
+          stopCoinWindow();
           message.textContent = "Payment accepted. Connecting…";
           window.location.replace(state.auth_url);
           return;
@@ -82,14 +737,39 @@
           return;
         }
         if (state.status === "expired") {
-          message.textContent = "Payment window expired. Reconnect to try again.";
+          stopCoinWindow();
+          showReconnectAction();
           return;
         }
-        if (state.credit_seconds > 0) {
-          credit.textContent = `Credit: ${Math.ceil(state.credit_seconds / 60)} minute(s)`;
+        currentCreditSeconds = state.credit_seconds;
+        if (connectButton) connectButton.disabled = currentCreditSeconds <= 0;
+        if (dialogConnectButton) dialogConnectButton.disabled = currentCreditSeconds <= 0;
+        const coinReceived = currentCreditSeconds > coinCreditBaseline;
+        if (
+          state.coin_window_seconds > 0 &&
+          coinWindowTimer === null &&
+          insertButton
+        ) {
+          coinCreditBaseline = currentCreditSeconds;
+          showCoinWindow(state.coin_window_seconds, false);
+        } else if (
+          state.coin_window_seconds > 0 &&
+          coinWindowTimer !== null &&
+          coinReceived
+        ) {
+          coinCreditBaseline = currentCreditSeconds;
+          showCoinWindow(state.coin_window_seconds, true);
+        } else if (coinWindowTimer !== null && state.coin_window_seconds === 0) {
+          stopCoinWindow();
+          insertButton.disabled = false;
+          message.textContent = currentCreditSeconds > 0
+            ? "Coin entry paused. Press Connect Now or Insert Coin to continue."
+            : "No coin detected. Press Insert Coin to try again.";
+        } else if (currentCreditSeconds > 0 && !coinWindowTimer) {
+          message.textContent = "Credit ready. Press Connect Now or Insert Coin to add more.";
         }
       } catch (error) {
-        message.textContent = error.message;
+        if (!coinDialog.open) message.textContent = getErrorMessage(error);
       }
       window.setTimeout(checkPayment, 1000);
     }

@@ -21,12 +21,109 @@
     .message{min-height:1.5em;color:#166534;font-weight:650}
     .secondary{padding-top:1.25rem;border-top:1px solid #e2e8f0}
     .test-buttons{display:flex;flex-wrap:wrap;gap:.5rem}
+    :root{
+      color-scheme:dark;
+      --neon-cyan:#36f4ff;
+      --neon-pink:#ff48d8;
+      --neon-violet:#9b70ff
+    }
+    body{
+      color:#f6f4ff;
+      background:
+        radial-gradient(ellipse at 10% 12%,#11d7ff20,transparent 30rem),
+        radial-gradient(ellipse at 90% 85%,#ed39ec18,transparent 32rem),
+        #070914
+    }
+    main{
+      border:1px solid transparent;
+      background:linear-gradient(145deg,#111528f5,#0b0e1cf5) padding-box,
+        linear-gradient(125deg,#36f4ff,#815bff 48%,#ff48d8) border-box;
+      box-shadow:0 1.5rem 4rem #0009,0 0 2rem #815bff18
+    }
+    .brand-banner{
+      position:relative;
+      isolation:isolate;
+      min-height:9rem;
+      overflow:hidden;
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:1rem;
+      margin-bottom:1.35rem;
+      padding:1.25rem;
+      border:1px solid transparent;
+      border-radius:1rem;
+      background:linear-gradient(110deg,#090d1bf5,#17112df2 58%,#111b2af5) padding-box,
+        linear-gradient(105deg,#36f4ff,#7957ff 48%,#ff48d8) border-box;
+      box-shadow:0 0 1.5rem #985bff20,inset 0 0 1.5rem #36f4ff0b
+    }
+    .brand-banner:before{
+      position:absolute;
+      z-index:1;
+      inset:0;
+      background:radial-gradient(ellipse at 78% 50%,#ff48d82a,transparent 27%),
+        radial-gradient(ellipse at 62% 50%,#36f4ff20,transparent 35%);
+      content:"";
+      pointer-events:none
+    }
+    .brand-banner.has-custom-banner:before{background:linear-gradient(90deg,#090d1bf0,#090d1bb3 58%,#090d1b4d)}
+    .brand-banner-image{position:absolute;z-index:0;inset:0;width:100%;height:100%;object-fit:cover}
+    .banner-copy{position:relative;z-index:2}
+    .banner-kicker{margin:0;color:#a6faff;font-size:.65rem;font-weight:800;letter-spacing:.19em}
+    .banner-wordmark{margin:.15rem 0 -.12rem;color:#fff;font-size:clamp(2.5rem,10vw,3.6rem);font-weight:950;letter-spacing:-.08em;line-height:1;text-shadow:0 0 .9rem #36f4ff77,0 0 1.8rem #ff48d866}
+    .banner-subtitle{margin:.45rem 0 0;color:#ff9cec;font-size:.64rem;font-weight:850;letter-spacing:.27em}
+    .banner-emblem{position:relative;z-index:2;width:clamp(4rem,14vw,6rem);height:auto;flex:none;filter:drop-shadow(0 0 .9rem #ff304b66)}
+    .banner-preview{display:block;width:min(100%,26rem);max-height:9rem;margin:.75rem 0;border:1px solid #44365d;border-radius:.65rem;background:#090d1b;object-fit:contain}
+    .eyebrow{color:#8ffaff}
+    h1{color:#fff}
+    h2{color:#f1edff}
+    .notice{border-color:#604a80;background:#171326;color:#e9d8ff}
+    form{padding:1.25rem;border:1px solid #373455;border-radius:.9rem;background:linear-gradient(145deg,#17172b,#0d1020)}
+    label{color:#e5e3f7}
+    input{border-color:#4b476d;background:#090d1b;color:#f6f4ff}
+    input:focus,button:focus{outline-color:#36f4ff}
+    button{
+      border:1px solid #ffffff38;
+      background:linear-gradient(105deg,#36f4ff,#9270ff 52%,#ff48d8);
+      box-shadow:0 .45rem 1.2rem #8b45ff30,inset 0 1px #ffffff7a;
+      color:#090b18
+    }
+    button:hover{background:linear-gradient(105deg,#83faff,#b49cff 52%,#ff8be7);filter:brightness(1.05)}
+    .message{color:#76ffd1}
+    .secondary{border-color:#44365d}
+    @media(max-width:420px){.brand-banner{min-height:7.5rem;padding:.95rem}.banner-emblem{width:4rem}}
   </style>
 </head>
 <body>
   <main>
+    <header class="brand-banner{% if custom_banner %} has-custom-banner{% endif %}" aria-label="611QZ Internet Solutions">
+      {% if custom_banner %}
+      <img class="brand-banner-image" src="{{ banner_url }}" alt="" aria-hidden="true">
+      {% endif %}
+      <div class="banner-copy">
+        <p class="banner-kicker">COMMUNITY WI-FI</p>
+        <p class="banner-wordmark">611QZ</p>
+        <p class="banner-subtitle">INTERNET SOLUTIONS</p>
+      </div>
+      {% if not custom_banner %}
+      <img class="banner-emblem" src="{{ banner_url }}" alt="" aria-hidden="true">
+      {% endif %}
+    </header>
     <p class="eyebrow">Piso WiFi</p>
     <h1>Admin settings</h1>
+    {% if must_change_password %}
+    <p class="notice" role="status">The default admin password is active. Set a new password before using the admin settings.</p>
+    <form method="post" action="/admin/change-password">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <h2>Change default password</h2>
+      <p>Choose a password with at least 12 characters. Your username remains <strong>{{ admin_username }}</strong>.</p>
+      <label for="new-password">New password</label>
+      <input id="new-password" name="new_password" type="password" minlength="12" autocomplete="new-password" required>
+      <label for="confirm-password">Confirm new password</label>
+      <input id="confirm-password" name="confirm_password" type="password" minlength="12" autocomplete="new-password" required>
+      <button type="submit">Change password</button>
+    </form>
+    {% else %}
     <p class="notice"><strong>Hardware notice:</strong> Physical coin GPIO is not enabled yet. Do not connect a coin signal directly to the Orange Pi.</p>
     <form method="post" action="/admin/settings">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -41,6 +138,22 @@
       <input id="window" name="payment_window_seconds" type="number" min="30" max="900" value="{{ payment_window_seconds }}" required>
       <button type="submit">Save settings</button>
     </form>
+    <form class="secondary" method="post" action="/admin/banner" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <h2>Portal banner</h2>
+      <p>Current banner</p>
+      <img class="banner-preview" src="{{ banner_url }}" alt="Current portal banner">
+      <p>Upload an original or licensed PNG, JPEG, or WebP image up to 5 MiB. It will appear on the client, session, and admin pages.</p>
+      <label for="banner-image">New banner image</label>
+      <input id="banner-image" name="banner" type="file" accept="image/png,image/jpeg,image/webp" required>
+      <button type="submit">Upload banner</button>
+    </form>
+    {% if custom_banner %}
+    <form class="secondary" method="post" action="/admin/banner/reset">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit">Restore default 611QZ banner</button>
+    </form>
+    {% endif %}
     {% if test_coins %}
     <form class="secondary" method="post" action="/admin/test-coin">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -52,6 +165,7 @@
         <button type="submit" name="denomination" value="10">Simulate ₱10</button>
       </div>
     </form>
+    {% endif %}
     {% endif %}
     <p class="message" role="status">{{ message }}</p>
   </main>

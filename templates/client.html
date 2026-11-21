@@ -742,8 +742,16 @@
           return;
         }
         currentCreditSeconds = state.credit_seconds;
-        if (connectButton) connectButton.disabled = currentCreditSeconds <= 0;
-        if (dialogConnectButton) dialogConnectButton.disabled = currentCreditSeconds <= 0;
+        const paused = state.status === "paused";
+        const connectLabel = paused ? "Resume Session" : "Connect Now";
+        if (connectButton) {
+          connectButton.textContent = connectLabel;
+          connectButton.disabled = currentCreditSeconds <= 0;
+        }
+        if (dialogConnectButton) {
+          dialogConnectButton.textContent = connectLabel;
+          dialogConnectButton.disabled = currentCreditSeconds <= 0;
+        }
         const coinReceived = currentCreditSeconds > coinCreditBaseline;
         if (
           state.coin_window_seconds > 0 &&
@@ -765,6 +773,8 @@
           message.textContent = currentCreditSeconds > 0
             ? "Coin entry paused. Press Connect Now or Insert Coin to continue."
             : "No coin detected. Press Insert Coin to try again.";
+        } else if (paused && !coinWindowTimer) {
+          message.textContent = "Your time is paused. Press Resume Session to reconnect, or Insert Coin to add time.";
         } else if (currentCreditSeconds > 0 && !coinWindowTimer) {
           message.textContent = "Credit ready. Press Connect Now or Insert Coin to add more.";
         }

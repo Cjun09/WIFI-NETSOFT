@@ -524,16 +524,22 @@ def create_app(config=None):
             ).fetchone()
             if not payment:
                 return False
+            next_coin_until = now + COIN_REARM_SECONDS if require_armed else 0
             if payment["status"] == "paused":
                 db.execute(
                     """UPDATE payments SET credit_seconds=credit_seconds + ?,
                        coin_count=coin_count + 1, remaining_seconds=remaining_seconds + ?,
-                       coin_armed_until=0 WHERE id=?""",
-                    (credit_seconds, credit_seconds, payment["id"]),
+                       coin_armed_until=?, lease_until=MAX(lease_until, ?) WHERE id=?""",
+                    (
+                        credit_seconds,
+                        credit_seconds,
+                        next_coin_until,
+                        next_coin_until,
+                        payment["id"],
+                    ),
                 )
                 return True
             if payment["status"] == "waiting" and require_armed:
-                next_coin_until = now + COIN_REARM_SECONDS
                 db.execute(
                     """UPDATE payments SET credit_seconds=credit_seconds + ?,
                        coin_count=coin_count + 1, coin_armed_until=?,
@@ -544,8 +550,15 @@ def create_app(config=None):
             expires_at = max(now, payment["expires_at"]) + credit_seconds
             db.execute(
                 """UPDATE payments SET status='credited', credit_seconds=credit_seconds + ?,
-                   coin_count=coin_count + 1, expires_at=?, coin_armed_until=0 WHERE id=?""",
-                (credit_seconds, expires_at, payment["id"]),
+                   coin_count=coin_count + 1, expires_at=?, coin_armed_until=?,
+                   lease_until=MAX(lease_until, ?) WHERE id=?""",
+                (
+                    credit_seconds,
+                    expires_at,
+                    next_coin_until,
+                    next_coin_until,
+                    payment["id"],
+                ),
             )
         return True
 
@@ -749,6 +762,19 @@ def create_app(config=None):
                     status="credited",
                     auth_url=auth_url(payment),
                     remaining_seconds=payment["expires_at"] - now,
+                )
+            if payment["status"] == "paused" and payment["remaining_seconds"] > 0:
+                remaining_seconds = payment["remaining_seconds"]
+                expires_at = now + remaining_seconds
+                db.execute(
+                    """UPDATE payments SET status='credited', expires_at=?,
+                       remaining_seconds=0, coin_armed_until=0 WHERE id=?""",
+                    (expires_at, payment_id),
+                )
+                return jsonify(
+                    status="credited",
+                    auth_url=auth_url(payment),
+                    remaining_seconds=remaining_seconds,
                 )
             if payment["status"] != "waiting":
                 return jsonify(

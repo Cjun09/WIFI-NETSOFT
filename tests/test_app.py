@@ -567,6 +567,47 @@ class PortalTests(unittest.TestCase):
             ["deauth", "auth", "deauth"],
         )
 
+    def test_paused_session_reconnects_after_client_returns_to_ap(self):
+        payment_id = self.start_payment()
+        self.credit_payment(payment_id)
+        dashboard = self.client.get(f"/client/{payment_id}")
+        csrf = re.search(rb'const csrf = "([^"]+)"', dashboard.data).group(1).decode()
+        paused = self.client.post(
+            f"/api/payment/{payment_id}/pause",
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(paused.status_code, 200)
+
+        updated_hid = "fedcba9876543210fedcba9876543210"
+        reconnected = self.client.get(
+            "/",
+            query_string={
+                "fas": self.fas_query(
+                    client_ip="10.42.0.21",
+                    hid=updated_hid,
+                )
+            },
+        )
+        self.assertEqual(reconnected.status_code, 200)
+        self.assertIn(payment_id.encode(), reconnected.data)
+
+        connected = self.client.post(
+            f"/api/payment/{payment_id}/connect",
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(connected.status_code, 200)
+        state = connected.get_json()
+        self.assertEqual(state["status"], "credited")
+        self.assertGreater(state["remaining_seconds"], 0)
+        expected_token = hashlib.sha256(
+            (updated_hid + "test-fas-key").encode()
+        ).hexdigest()
+        self.assertIn(f"tok={expected_token}", state["auth_url"])
+        self.assertEqual(
+            [call.args[0][1] for call in self.ndsctl_run.call_args_list],
+            ["deauth"],
+        )
+
     def test_admin_can_upload_and_restore_portal_banner(self):
         payment_id = self.start_payment()
         self.credit_payment(payment_id)
@@ -673,6 +714,52 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(pulse.status_code, 200)
         status = self.client.get(f"/api/payment/{payment_id}").get_json()
         self.assertEqual(status["credit_seconds"], 1440)
+        self.assertEqual(status["coin_count"], 2)
+        self.assertGreaterEqual(status["coin_window_seconds"], 9)
+        self.assertLessEqual(status["coin_window_seconds"], 10)
+
+        with patch.dict("app.os.environ", {"PISOWIFI_COIN_EVENT_TOKEN": "event-secret"}):
+            second_pulse = self.client.post(
+                "/internal/coin-pulse",
+                json={"denomination": "1"},
+                headers={"Authorization": "Bearer event-secret"},
+            )
+        self.assertEqual(second_pulse.status_code, 200)
+        status = self.client.get(f"/api/payment/{payment_id}").get_json()
+        self.assertEqual(status["credit_seconds"], 2160)
+        self.assertEqual(status["coin_count"], 3)
+        self.assertGreaterEqual(status["coin_window_seconds"], 9)
+        self.assertLessEqual(status["coin_window_seconds"], 10)
+
+    def test_paused_session_coin_extension_rearms_coin_window(self):
+        self.app.config["COIN_READER_ENABLED"] = True
+        payment_id = self.start_payment()
+        self.credit_payment(payment_id)
+        dashboard = self.client.get(f"/client/{payment_id}")
+        csrf = re.search(rb'const csrf = "([^"]+)"', dashboard.data).group(1).decode()
+        paused = self.client.post(
+            f"/api/payment/{payment_id}/pause",
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(paused.status_code, 200)
+
+        armed = self.client.post(
+            f"/api/payment/{payment_id}/arm",
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(armed.status_code, 200)
+        with patch.dict("app.os.environ", {"PISOWIFI_COIN_EVENT_TOKEN": "event-secret"}):
+            pulse = self.client.post(
+                "/internal/coin-pulse",
+                json={"denomination": "1"},
+                headers={"Authorization": "Bearer event-secret"},
+            )
+        self.assertEqual(pulse.status_code, 200)
+        status = self.client.get(f"/api/payment/{payment_id}").get_json()
+        self.assertEqual(status["status"], "paused")
+        self.assertEqual(status["coin_count"], 2)
+        self.assertGreaterEqual(status["coin_window_seconds"], 9)
+        self.assertLessEqual(status["coin_window_seconds"], 10)
 
     def test_customer_controls_require_csrf(self):
         payment_id = self.start_payment()

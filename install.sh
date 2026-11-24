@@ -29,7 +29,7 @@ if [[ -z "${ndsctl_path}" || ! -x /usr/bin/opennds ]]; then
     exit 1
 fi
 
-if [[ ! -f app.py || ! -f coin_reader.py || ! -f redirect_server.py || ! -f requirements.txt || ! -f templates/client.html || ! -f templates/dashboard.html || ! -f templates/admin.html || ! -f static/611qz-emblem.png ]]; then
+if [[ ! -f app.py || ! -f coin_reader.py || ! -f redirect_server.py || ! -f requirements.txt || ! -f templates/client.html || ! -f templates/dashboard.html || ! -f templates/admin.html || ! -f static/611qz-emblem.png || ! -f static/611qz-default-banner.jpg ]]; then
     echo "Run this script from the WIFI-NETSOFT project directory with its templates and static directories." >&2
     exit 1
 fi
@@ -149,7 +149,7 @@ fi
 install -d -o root -g root -m 0755 /opt/pisowifi /opt/pisowifi/templates /opt/pisowifi/static
 install -o root -g root -m 0644 app.py coin_reader.py redirect_server.py requirements.txt /opt/pisowifi/
 install -o root -g root -m 0644 templates/client.html templates/dashboard.html templates/admin.html /opt/pisowifi/templates/
-install -o root -g root -m 0644 static/611qz-emblem.png /opt/pisowifi/static/
+install -o root -g root -m 0644 static/611qz-emblem.png static/611qz-default-banner.jpg /opt/pisowifi/static/
 python3 -m venv --system-site-packages /opt/pisowifi/venv
 install -d -o pisowifi -g pisowifi -m 0750 /var/lib/pisowifi
 install -d -o pisowifi -g pisowifi -m 0750 /var/lib/pisowifi/banner

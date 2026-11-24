@@ -7,6 +7,7 @@
 - serves an OpenNDS Forwarding Authentication Service (FAS) customer page with live payment status;
 - accepts the OpenNDS secure-level-1 FAS payload and builds the OpenNDS authentication URL after credit is recorded;
 - stores payment sessions and admin-configurable time rates for ₱1, ₱5, and ₱10 coins in SQLite;
+- records authenticated client IP/MAC addresses and connection times locally, resetting the history when a new record reaches 300;
 - provides a customer dashboard to pause/resume or end a session, view per-client traffic rates, and open the admin page;
 - monitors PA12 coin pulses with `gpiomon` and submits token-protected events to the local payment API;
 - includes responsive customer, dashboard, and password-protected administration pages.
@@ -34,7 +35,7 @@ To temporarily show the admin-only denomination simulation buttons, set `PISOWIF
 
 Install OpenNDS first, then copy `app.py`, `coin_reader.py`, `redirect_server.py`, `requirements.txt`, `install.sh`, and the `templates` and `static` directories to the Orange Pi. Run `sudo bash install.sh` from their directory. The installer assigns `10.0.0.1/24` to the USB Ethernet LAN, provides DHCP/DNS, enables forwarding/NAT, configures OpenNDS FAS on port `2080`, installs the app, HTTP redirect, and GPIO reader, and enables services at boot. It writes Debian OpenNDS settings to `/etc/config/opennds` (the legacy `/etc/opennds/opennds.conf` is not sufficient for this package), prompts before changing the AP-side network, and creates backups. Ensure the AP's own management IP is not `10.0.0.1`; on this LAN it should also be outside the DHCP pool. A fresh install uses admin username `611qz` and initial password `611qz`; the admin page requires a new password on first login. Save the FAS key printed by the installer.
 
-Admins can upload an original or licensed PNG, JPEG, or WebP portal banner (up to 5 MiB) from **Admin settings → Portal banner**. Uploaded banners are stored in `/var/lib/pisowifi/banner`; use **Restore default 611QZ banner** to return to the bundled emblem.
+The bundled 611QZ banner is the default across the portal, session, and admin pages. Admins can replace it with an original or licensed PNG, JPEG, or WebP image (up to 5 MiB) from **Admin settings → Portal banner**. Uploaded banners are stored in `/var/lib/pisowifi/banner`; use **Restore default 611QZ banner** to return to the bundled image. The admin page also shows recent authenticated clients. Connection history is stored in the local SQLite database and resets when the 300th connection is recorded, keeping that connection as the start of the next cycle.
 
 If you replace the USB-to-Ethernet adapter, Linux may assign it a new interface name. Set `PISOWIFI_LAN_INTERFACE` to the new name before rerunning the installer; the installer saves the selected interface in `/etc/pisowifi.env` for later runs.
 

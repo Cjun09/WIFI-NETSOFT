@@ -155,21 +155,70 @@
     .progress-track span{background:linear-gradient(90deg,#36f4ff,#9870ff,#ff48d8)}
     .countdown strong{color:#36f4ff}
     @media(max-width:420px){.brand-banner{min-height:7.5rem;padding:.9rem}.banner-emblem{width:3.8rem}}
+    :root{
+      --neon-cyan:#ff7180;
+      --neon-pink:#ff3158;
+      --neon-violet:#991b3a
+    }
+    body{background:radial-gradient(ellipse at top,#521727,#10090e 68%)}
+    main{
+      background:linear-gradient(145deg,#1b1015f5,#100b10f5) padding-box,
+        linear-gradient(125deg,#ff526b,#a5163a 52%,#ef3154) border-box;
+      box-shadow:0 1.5rem 4rem #0009,0 0 2rem #e11d4818
+    }
+    .brand-banner{
+      background:linear-gradient(110deg,#160a10f5,#281018f2 58%,#160b11f5) padding-box,
+        linear-gradient(105deg,#ff526b,#a5163a 52%,#ef3154) border-box;
+      box-shadow:0 0 1.5rem #e11d4826,inset 0 0 1.5rem #ff31580d
+    }
+    .brand-banner:before{
+      background:radial-gradient(ellipse at 78% 50%,#ff31582a,transparent 27%),
+        radial-gradient(ellipse at 62% 50%,#e11d4820,transparent 35%)
+    }
+    .banner-kicker{color:#ffabb5}
+    .banner-subtitle{color:#ff7f8e}
+    .banner-wordmark{text-shadow:0 0 .8rem #ff526b77,0 0 1.7rem #ff315866}
+    .brand{color:#ff9daa}
+    .admin{color:#ff7f8e}
+    .admin:hover{color:#fff}
+    .status,.notice{border-color:#743045;background:#160b11;color:#ffabb5;box-shadow:inset 0 1px #ffffff08}
+    .timer{text-shadow:0 0 1.2rem #ff526b99,0 0 2.5rem #a5163a55}
+    .metric,.rates{border-color:#512634;background:linear-gradient(145deg,#231219,#170c11);box-shadow:inset 0 1px #ffffff08}
+    .rate{border-color:#512634}
+    .rate strong{color:#ff9daa}
+    button,.browse{
+      border:1px solid #ffffff38;
+      background:linear-gradient(105deg,#ff596e,#ed244a 55%,#b8173c);
+      box-shadow:0 .45rem 1.2rem #b8173c35,inset 0 1px #ffffff7a;
+      color:#fff
+    }
+    button:hover,.browse:hover{background:linear-gradient(105deg,#ff7787,#fa3d5d 55%,#d32348);filter:brightness(1.05)}
+    button:disabled{border-color:#44425b;background:#29283b;color:#85849b;box-shadow:none}
+    .coin-button{background:linear-gradient(105deg,#ff596e,#ed244a 55%,#b8173c);color:#fff}
+    .coin-button:hover{background:linear-gradient(105deg,#ff7787,#fa3d5d 55%,#d32348)}
+    .danger{border-color:#ff5e78;background:linear-gradient(100deg,#b51e3d,#791b37);color:#fff}
+    .danger:hover{background:linear-gradient(100deg,#d2284e,#95223c)}
+    .hint,.coin-action-hint{color:#c6a9b0}
+    .coin-dialog{border-color:#a92b49;background:linear-gradient(155deg,#261019,#10090e);box-shadow:0 0 2.5rem #9f123930,0 2rem 5rem #000c}
+    .coin-dialog::backdrop{background:#100409df}
+    .dialog-credit{border-color:#743045;background:#ffffff08}
+    .dialog-credit strong{color:#ff9daa}
+    .dialog-close{border-color:#713142;background:#211017}
+    .progress-track{border-color:#713142;background:#10090e}
+    .progress-track span{background:linear-gradient(90deg,var(--neon-cyan),#ff9b86,var(--neon-pink))}
+    .countdown strong{color:var(--neon-cyan)}
   </style>
 </head>
 <body>
   <main>
     <header class="brand-banner{% if custom_banner %} has-custom-banner{% endif %}" aria-label="611QZ Internet Solutions">
-      {% if custom_banner %}
       <img class="brand-banner-image" src="{{ banner_url }}" alt="" aria-hidden="true">
-      {% endif %}
+      {% if custom_banner %}
       <div class="banner-copy">
         <p class="banner-kicker">COMMUNITY WI-FI</p>
         <p class="banner-wordmark">611QZ</p>
         <p class="banner-subtitle">INTERNET SOLUTIONS</p>
       </div>
-      {% if not custom_banner %}
-      <img class="banner-emblem" src="{{ banner_url }}" alt="" aria-hidden="true">
       {% endif %}
     </header>
     <div class="top">

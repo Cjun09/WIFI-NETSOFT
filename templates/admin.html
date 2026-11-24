@@ -21,6 +21,10 @@
     .message{min-height:1.5em;color:#166534;font-weight:650}
     .secondary{padding-top:1.25rem;border-top:1px solid #e2e8f0}
     .test-buttons{display:flex;flex-wrap:wrap;gap:.5rem}
+    .connection-list{width:100%;border-collapse:collapse;font-size:.8rem}
+    .connection-list th,.connection-list td{padding:.55rem .4rem;border-bottom:1px solid #44365d;text-align:left;overflow-wrap:anywhere}
+    .connection-list th{color:#a6faff}
+    .table-scroll{overflow-x:auto}
     :root{
       color-scheme:dark;
       --neon-cyan:#36f4ff;
@@ -92,6 +96,53 @@
     .message{color:#76ffd1}
     .secondary{border-color:#44365d}
     @media(max-width:420px){.brand-banner{min-height:7.5rem;padding:.95rem}.banner-emblem{width:4rem}}
+    :root{
+      --neon-cyan:#ff7180;
+      --neon-pink:#ff3158;
+      --neon-violet:#991b3a
+    }
+    body{
+      background:
+        radial-gradient(ellipse at 10% 12%,#e11d4828,transparent 30rem),
+        radial-gradient(ellipse at 90% 85%,#9f123920,transparent 32rem),
+        #09070a
+    }
+    main{
+      background:linear-gradient(145deg,#1b1015f5,#100b10f5) padding-box,
+        linear-gradient(125deg,#ff526b,#a5163a 52%,#ef3154) border-box;
+      box-shadow:0 1.5rem 4rem #0009,0 0 2rem #e11d4818
+    }
+    .brand-banner{
+      background:linear-gradient(110deg,#160a10f5,#281018f2 58%,#160b11f5) padding-box,
+        linear-gradient(105deg,#ff526b,#a5163a 52%,#ef3154) border-box;
+      box-shadow:0 0 1.5rem #e11d4826,inset 0 0 1.5rem #ff31580d
+    }
+    .brand-banner:before{
+      background:radial-gradient(ellipse at 78% 50%,#ff31582a,transparent 27%),
+        radial-gradient(ellipse at 62% 50%,#e11d4820,transparent 35%)
+    }
+    .banner-kicker{color:#ffabb5}
+    .banner-subtitle{color:#ff7f8e}
+    .banner-wordmark{text-shadow:0 0 .9rem #ff526b77,0 0 1.8rem #ff315866}
+    .banner-preview{border-color:#713142;background:#10090e}
+    .eyebrow{color:#ff9daa}
+    h1,h2{color:#fff}
+    .notice{border-color:#743045;background:#211017;color:#ffccd3}
+    form{border-color:#512634;background:linear-gradient(145deg,#231219,#170c11)}
+    label{color:#f6dce0}
+    input{border-color:#713142;background:#10090e;color:#fff}
+    input:focus,button:focus{outline-color:#ff7180}
+    button{
+      border:1px solid #ffffff38;
+      background:linear-gradient(105deg,#d92343,#b8173c 55%,#86152f);
+      box-shadow:0 .45rem 1.2rem #b8173c30,inset 0 1px #ffffff55;
+      color:#fff
+    }
+    button:hover{background:linear-gradient(105deg,#f13a57,#d32348 55%,#a51a37);filter:brightness(1.05)}
+    .message{color:#76ffd1}
+    .secondary{border-color:#512634}
+    .connection-list th{color:#ff9daa}
+    .connection-list th,.connection-list td{border-bottom-color:#512634}
   </style>
 </head>
 <body>
@@ -148,6 +199,24 @@
       <input id="banner-image" name="banner" type="file" accept="image/png,image/jpeg,image/webp" required>
       <button type="submit">Upload banner</button>
     </form>
+    <section class="secondary" aria-labelledby="connections-title">
+      <h2 id="connections-title">Connected users</h2>
+      <p>{{ connection_count }} connection records in this cycle (maximum 300). When the 300th connection is recorded, older records are cleared and that connection starts the next cycle. Showing up to 20 most recent.</p>
+      {% if connection_rows %}
+      <div class="table-scroll">
+        <table class="connection-list">
+          <thead><tr><th>Connected</th><th>Client IP</th><th>Client MAC</th></tr></thead>
+          <tbody>
+            {% for connection in connection_rows %}
+            <tr><td>{{ connection.connected_at }}</td><td>{{ connection.client_ip or "Unavailable" }}</td><td>{{ connection.client_mac }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p>No connected users recorded in this cycle.</p>
+      {% endif %}
+    </section>
     {% if custom_banner %}
     <form class="secondary" method="post" action="/admin/banner/reset">
       <input type="hidden" name="csrf" value="{{ csrf }}">

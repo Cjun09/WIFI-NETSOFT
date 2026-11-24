@@ -429,6 +429,76 @@
     @media(prefers-reduced-motion:reduce){
       .rate:hover,.coin-button:hover{transform:none}
     }
+    :root{
+      --neon-cyan:#ff7180;
+      --neon-pink:#ff3158;
+      --neon-violet:#991b3a
+    }
+    body{
+      background:
+        radial-gradient(ellipse at 10% 12%,#e11d4828,transparent 32rem),
+        radial-gradient(ellipse at 88% 84%,#9f123920,transparent 34rem),
+        #09070a
+    }
+    .shell{
+      background:linear-gradient(145deg,#1b1015f5,#100b10f5) padding-box,
+        linear-gradient(125deg,#ff526b,#a5163a 52%,#ef3154) border-box;
+      box-shadow:0 2rem 6rem #000a,0 0 2.5rem #e11d4820,inset 0 1px #ffffff10
+    }
+    .brand-banner{
+      background:linear-gradient(110deg,#160a10f5,#281018f2 58%,#160b11f5) padding-box,
+        linear-gradient(105deg,#ff526b,#a5163a 52%,#ef3154) border-box;
+      box-shadow:0 0 2rem #e11d4826,inset 0 0 2rem #ff31580d
+    }
+    .brand-banner:before{
+      background:radial-gradient(ellipse at 78% 50%,#ff31582a,transparent 27%),
+        radial-gradient(ellipse at 62% 50%,#e11d4820,transparent 35%)
+    }
+    .banner-kicker{color:#ffabb5}
+    .banner-subtitle{color:#ff7f8e}
+    .banner-wordmark{text-shadow:0 0 1rem #ff526b77,0 0 2.2rem #ff315866}
+    .brand-mark{
+      border-color:#ff526b70;
+      background:linear-gradient(145deg,#48202b,#29131c);
+      color:#ffc0c8;
+      box-shadow:0 0 .9rem #ff315820
+    }
+    .admin-link{border-color:#713142;color:#ffd9de;background:#211017}
+    .admin-link:hover{border-color:var(--neon-pink);background:#35131f;color:#fff}
+    .admin-link:focus-visible,.coin-button:focus-visible,.connect-button:focus-visible,
+    .dialog-close:focus-visible{outline-color:var(--neon-cyan)}
+    h1 span{background:linear-gradient(90deg,var(--neon-cyan),#ff9b86,var(--neon-pink));background-clip:text;-webkit-background-clip:text}
+    .payment-card{
+      border-color:#743045;
+      background:radial-gradient(ellipse at 50% 18%,#e11d4822,transparent 55%),
+        linear-gradient(160deg,#27131b,#140c12 72%);
+      box-shadow:inset 0 1px #ffffff12,0 0 1.6rem #e11d4815
+    }
+    .card-label,.rate-coin{color:#ff9daa}
+    .status{border-color:#743045;background:#130b10dd;color:#ffe1e5}
+    .status:before{background:var(--neon-cyan);box-shadow:0 0 .8rem #ff526b99}
+    .rate{border-color:#512634;background:linear-gradient(145deg,#231219,#170c11);box-shadow:inset 0 1px #ffffff08}
+    .rate:hover{border-color:#e33455;background:linear-gradient(145deg,#35141f,#1d0d14);box-shadow:0 0 1rem #e3345520}
+    .rate-mark{border-color:var(--neon-pink);box-shadow:0 0 .5rem #ff315888}
+    .coin-button,.connect-button,.browse{
+      border:1px solid #ffffff36;
+      background:linear-gradient(105deg,#ff596e,#ed244a 55%,#b8173c);
+      box-shadow:0 .55rem 1.6rem #b8173c35,inset 0 1px #ffffff80;
+      color:#fff
+    }
+    .coin-button:hover,.connect-button:hover,.browse:hover{background:linear-gradient(105deg,#ff7787,#fa3d5d 55%,#d32348);filter:brightness(1.05)}
+    .coin-dialog{
+      border-color:#a92b49;
+      background:linear-gradient(155deg,#261019,#10090e);
+      box-shadow:0 0 2.5rem #9f123930,0 2rem 5rem #000c
+    }
+    .coin-dialog::backdrop{background:#100409df}
+    .dialog-coin{border-color:#ff526b;background:linear-gradient(140deg,#ff7180,#ef3154,#991b3a);box-shadow:0 0 1rem #ff526b40;color:#fff}
+    .dialog-close{border-color:#713142;background:#211017}
+    .progress-track{border-color:#713142;background:#10090e}
+    .progress-track span{background:linear-gradient(90deg,var(--neon-cyan),#ff9b86,var(--neon-pink))}
+    .countdown strong{color:var(--neon-cyan)}
+    .footer{border-color:#512634}
   </style>
 </head>
 <body>
@@ -455,16 +525,13 @@
     </header>
 
     <section class="brand-banner{% if custom_banner %} has-custom-banner{% endif %}" aria-label="611QZ Internet Solutions">
-      {% if custom_banner %}
       <img class="brand-banner-image" src="{{ banner_url }}" alt="" aria-hidden="true">
-      {% endif %}
+      {% if custom_banner %}
       <div class="banner-copy">
         <p class="banner-kicker">COMMUNITY WI-FI</p>
         <p class="banner-wordmark">611QZ</p>
         <p class="banner-subtitle">INTERNET SOLUTIONS</p>
       </div>
-      {% if not custom_banner %}
-      <img class="banner-emblem" src="{{ banner_url }}" alt="" aria-hidden="true">
       {% endif %}
     </section>
 

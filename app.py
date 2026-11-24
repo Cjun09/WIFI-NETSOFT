@@ -43,6 +43,7 @@ COIN_WINDOW_SECONDS = 30
 COIN_REARM_SECONDS = 10
 COIN_SLOT_COOLDOWN_SECONDS = 1
 MAX_BANNER_UPLOAD_BYTES = 5 * 1024 * 1024
+MAX_CONNECTION_HISTORY = 300
 BANNER_UPLOAD_FILENAMES = {
     "custom-banner.png",
     "custom-banner.jpg",
@@ -256,8 +257,18 @@ def create_app(config=None):
                     remaining_seconds INTEGER NOT NULL DEFAULT 0,
                     coin_armed_until INTEGER NOT NULL DEFAULT 0,
                     lease_until INTEGER NOT NULL,
-                    created_at INTEGER NOT NULL
+                    created_at INTEGER NOT NULL,
+                    connection_logged INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS connection_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    payment_id TEXT NOT NULL UNIQUE,
+                    client_mac TEXT NOT NULL,
+                    client_ip TEXT NOT NULL,
+                    connected_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS connection_history_recent
+                    ON connection_history(id DESC);
                 CREATE INDEX IF NOT EXISTS payments_active
                     ON payments(status, lease_until, created_at);
                 """
@@ -274,6 +285,10 @@ def create_app(config=None):
             if "coin_count" not in payment_columns:
                 db.execute(
                     "ALTER TABLE payments ADD COLUMN coin_count INTEGER NOT NULL DEFAULT 0"
+                )
+            if "connection_logged" not in payment_columns:
+                db.execute(
+                    "ALTER TABLE payments ADD COLUMN connection_logged INTEGER NOT NULL DEFAULT 0"
                 )
             for key, value in DEFAULTS.items():
                 db.execute("INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)", (key, value))
@@ -315,7 +330,7 @@ def create_app(config=None):
         filename = setting("banner_filename")
         if not filename:
             return {
-                "banner_url": url_for("static", filename="611qz-emblem.png"),
+                "banner_url": url_for("static", filename="611qz-default-banner.jpg"),
                 "custom_banner": False,
             }
         if filename not in BANNER_UPLOAD_FILENAMES:
@@ -858,11 +873,49 @@ def create_app(config=None):
             abort(404, "Payment session not found")
         return payment
 
+    def record_connection(payment_id):
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            payment = db.execute(
+                """SELECT client_mac, client_ip, connection_logged
+                   FROM payments WHERE id=?""",
+                (payment_id,),
+            ).fetchone()
+            if not payment or payment["connection_logged"]:
+                return
+
+            connected_at = int(time.time())
+            db.execute(
+                """INSERT INTO connection_history
+                   (payment_id, client_mac, client_ip, connected_at)
+                   VALUES (?, ?, ?, ?)""",
+                (
+                    payment_id,
+                    payment["client_mac"],
+                    payment["client_ip"],
+                    connected_at,
+                ),
+            )
+            db.execute(
+                "UPDATE payments SET connection_logged=1 WHERE id=?",
+                (payment_id,),
+            )
+            history_count = db.execute(
+                "SELECT COUNT(*) AS count FROM connection_history"
+            ).fetchone()["count"]
+            if history_count >= MAX_CONNECTION_HISTORY:
+                db.execute(
+                    "DELETE FROM connection_history WHERE payment_id != ?",
+                    (payment_id,),
+                )
+
     @app.get("/client/<payment_id>")
     def client_dashboard(payment_id):
         payment = load_payment(payment_id)
         if payment["status"] == "waiting":
             abort(409, "Payment has not been credited")
+        if payment["status"] in ("credited", "expired"):
+            record_connection(payment_id)
         return render_client_dashboard(payment)
 
     @app.post("/api/payment/<payment_id>/pause")
@@ -950,6 +1003,14 @@ def create_app(config=None):
     @app.get("/admin")
     def admin_page():
         admin_authorized(allow_password_change=True)
+        with connect() as db:
+            connection_count = db.execute(
+                "SELECT COUNT(*) AS count FROM connection_history"
+            ).fetchone()["count"]
+            connection_rows = db.execute(
+                """SELECT client_mac, client_ip, connected_at
+                   FROM connection_history ORDER BY id DESC LIMIT 20"""
+            ).fetchall()
         return render_template(
             "admin.html",
             csrf=csrf_token(),
@@ -960,6 +1021,17 @@ def create_app(config=None):
             test_coins=app.config["ALLOW_TEST_COINS"],
             admin_username=setting("admin_username"),
             must_change_password=setting("admin_password_change_required") == "1",
+            connection_count=connection_count,
+            connection_rows=[
+                {
+                    "client_mac": row["client_mac"],
+                    "client_ip": row["client_ip"],
+                    "connected_at": time.strftime(
+                        "%Y-%m-%d %H:%M:%S", time.localtime(row["connected_at"])
+                    ),
+                }
+                for row in connection_rows
+            ],
             message=request.args.get("message", ""),
         )
 

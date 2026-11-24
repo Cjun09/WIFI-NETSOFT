@@ -58,7 +58,7 @@ class PortalTests(unittest.TestCase):
     def start_payment(self):
         response = self.client.get("/", query_string={"fas": self.fas_query()})
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b'src="/static/611qz-emblem.png"', response.data)
+        self.assertIn(b'src="/static/611qz-default-banner.jpg"', response.data)
         self.assertIn(b"Get connected", response.data)
         self.assertIn(b"12 minutes", response.data)
         self.assertIn(b"2 hours", response.data)
@@ -128,13 +128,14 @@ class PortalTests(unittest.TestCase):
         finally:
             db.close()
         self.assertIn("coin_count", columns)
+        self.assertIn("connection_logged", columns)
 
     def test_coin_credit_produces_opennds_auth_url(self):
         payment_id = self.start_payment()
         admin = self.client.get("/admin", headers={"Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="})
         self.assertEqual(admin.status_code, 200)
         self.assertIn(b"Admin settings", admin.data)
-        self.assertIn(b'src="/static/611qz-emblem.png"', admin.data)
+        self.assertIn(b'src="/static/611qz-default-banner.jpg"', admin.data)
         self.assertIn(b"Portal banner", admin.data)
         self.assertIn(b"Upload banner", admin.data)
         csrf = re.search(rb'name="csrf" value="([^"]+)"', admin.data).group(1).decode()
@@ -230,6 +231,71 @@ class PortalTests(unittest.TestCase):
         status = self.client.get(f"/api/payment/{payment_id}").get_json()
         self.assertEqual(status["status"], "credited")
         self.assertEqual(status["coin_window_seconds"], 0)
+
+    def test_authenticated_dashboard_records_client_once(self):
+        payment_id = self.start_payment()
+        self.credit_payment(payment_id)
+
+        dashboard = self.client.get(f"/client/{payment_id}")
+        self.assertEqual(dashboard.status_code, 200)
+        self.client.get(f"/client/{payment_id}")
+        admin = self.client.get(
+            "/admin",
+            headers={"Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="},
+        )
+        self.assertIn(b"Connected users", admin.data)
+        self.assertIn(b"1 connection records in this cycle", admin.data)
+        self.assertIn(b"02:00:00:00:00:20", admin.data)
+
+        db = sqlite3.connect(self.app.config["DATABASE"])
+        try:
+            rows = db.execute(
+                """SELECT client_mac, client_ip, connected_at
+                   FROM connection_history WHERE payment_id=?""",
+                (payment_id,),
+            ).fetchall()
+        finally:
+            db.close()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][:2], ("02:00:00:00:00:20", "10.42.0.20"))
+        self.assertGreater(rows[0][2], 0)
+
+    def test_connection_history_resets_at_300_and_keeps_triggering_user(self):
+        payment_id = self.start_payment()
+        self.credit_payment(payment_id)
+        db = sqlite3.connect(self.app.config["DATABASE"])
+        try:
+            db.execute(
+                "UPDATE payments SET connection_logged=1 WHERE id=?",
+                (payment_id,),
+            )
+            db.executemany(
+                """INSERT INTO connection_history
+                   (payment_id, client_mac, client_ip, connected_at)
+                   VALUES (?, ?, ?, ?)""",
+                [
+                    ("old-{}".format(index), "02:00:00:00:00:01", "10.42.0.1", index)
+                    for index in range(299)
+                ],
+            )
+            db.execute(
+                "UPDATE payments SET connection_logged=0 WHERE id=?",
+                (payment_id,),
+            )
+            db.commit()
+        finally:
+            db.close()
+
+        self.client.get(f"/client/{payment_id}")
+
+        db = sqlite3.connect(self.app.config["DATABASE"])
+        try:
+            rows = db.execute(
+                "SELECT payment_id FROM connection_history"
+            ).fetchall()
+        finally:
+            db.close()
+        self.assertEqual(rows, [(payment_id,)])
 
     def test_next_user_gets_slot_after_cooldown_without_ending_previous_session(self):
         self.app.config["COIN_READER_ENABLED"] = True
@@ -531,7 +597,7 @@ class PortalTests(unittest.TestCase):
         dashboard = self.client.get(f"/client/{payment_id}")
         self.assertEqual(dashboard.status_code, 200)
         self.assertIn(b"My Wi-Fi session", dashboard.data)
-        self.assertIn(b'src="/static/611qz-emblem.png"', dashboard.data)
+        self.assertIn(b'src="/static/611qz-default-banner.jpg"', dashboard.data)
         self.assertIn(b'href="/admin"', dashboard.data)
         self.assertIn(
             b'href="https://www.facebook.com/611qz">Continue browsing</a>',
@@ -653,12 +719,12 @@ class PortalTests(unittest.TestCase):
         )
         self.assertEqual(restored.status_code, 302)
         dashboard = self.client.get(f"/client/{payment_id}")
-        self.assertIn(b'src="/static/611qz-emblem.png"', dashboard.data)
+        self.assertIn(b'src="/static/611qz-default-banner.jpg"', dashboard.data)
         client_page = self.client.get(
             "/",
             environ_base={"REMOTE_ADDR": "10.42.0.20"},
         )
-        self.assertIn(b'src="/static/611qz-emblem.png"', client_page.data)
+        self.assertIn(b'src="/static/611qz-default-banner.jpg"', client_page.data)
 
     def test_admin_banner_upload_rejects_non_image_data(self):
         admin_headers = {
@@ -677,13 +743,13 @@ class PortalTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 400)
         admin = self.client.get("/admin", headers=admin_headers)
-        self.assertIn(b'src="/static/611qz-emblem.png"', admin.data)
+        self.assertIn(b'src="/static/611qz-default-banner.jpg"', admin.data)
 
-    def test_default_portal_emblem_is_served(self):
-        response = self.client.get("/static/611qz-emblem.png")
+    def test_default_portal_banner_is_served(self):
+        response = self.client.get("/static/611qz-default-banner.jpg")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.mimetype, "image/png")
-        self.assertTrue(response.data.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(response.mimetype, "image/jpeg")
+        self.assertTrue(response.data.startswith(b"\xff\xd8\xff"))
         response.close()
 
     def test_active_session_can_arm_a_coin_to_add_time(self):

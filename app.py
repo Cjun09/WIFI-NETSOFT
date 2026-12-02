@@ -1166,8 +1166,7 @@ def create_app(config=None):
             return redirect("/admin?message=No%20waiting%20payment%20session")
         return redirect("/admin?message=Test%20coin%20credited")
 
-    @app.post("/internal/coin-pulse")
-    def internal_coin_pulse():
+    def authorize_coin_reader():
         token = os.environ.get("PISOWIFI_COIN_EVENT_TOKEN", "")
         if request.remote_addr not in ("127.0.0.1", "::1") or not token:
             abort(403)
@@ -1175,6 +1174,26 @@ def create_app(config=None):
         supplied = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
         if not hmac.compare_digest(supplied, token):
             abort(403)
+
+    @app.get("/internal/coin-slot-state")
+    def internal_coin_slot_state():
+        authorize_coin_reader()
+        now = int(time.time())
+        with connect() as db:
+            armed = db.execute(
+                """SELECT 1 FROM payments
+                   WHERE coin_armed_until > ? AND (
+                       (status='waiting' AND lease_until > ?)
+                       OR (status='credited' AND expires_at > ?)
+                       OR (status='paused' AND remaining_seconds > 0)
+                   ) LIMIT 1""",
+                (now, now, now),
+            ).fetchone()
+        return jsonify(open=armed is not None)
+
+    @app.post("/internal/coin-pulse")
+    def internal_coin_pulse():
+        authorize_coin_reader()
         payload = request.get_json()
         if not isinstance(payload, dict):
             abort(400, "A JSON denomination is required")

@@ -18,6 +18,17 @@ if [[ -f /etc/pisowifi.env ]]; then
     set +a
 fi
 
+coin_relay_enabled="${PISOWIFI_COIN_RELAY_ENABLED:-0}"
+coin_relay_line="${PISOWIFI_GPIO_RELAY_LINE:-11}"
+if [[ "${coin_relay_enabled}" != "0" && "${coin_relay_enabled}" != "1" ]]; then
+    echo "PISOWIFI_COIN_RELAY_ENABLED must be 0 or 1." >&2
+    exit 1
+fi
+if [[ ! "${coin_relay_line}" =~ ^[0-9]+$ ]]; then
+    echo "PISOWIFI_GPIO_RELAY_LINE must be a GPIO line offset." >&2
+    exit 1
+fi
+
 if [[ ! -f /etc/armbian-release ]]; then
     echo "This installer expects Armbian." >&2
     exit 1
@@ -140,7 +151,7 @@ backup_file() {
 
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y \
-    dnsmasq gpiod nftables openssl python3-flask python3-venv python3-waitress sudo
+    dnsmasq gpiod nftables openssl python3-flask python3-libgpiod python3-venv python3-waitress sudo
 
 if ! id pisowifi >/dev/null 2>&1; then
     useradd --system --home-dir /var/lib/pisowifi --create-home --shell /usr/sbin/nologin pisowifi
@@ -303,6 +314,8 @@ PISOWIFI_ADMIN_PASSWORD=${admin_password}
 PISOWIFI_ADMIN_CIDRS=${admin_cidrs}
 PISOWIFI_ALLOW_TEST_COINS=0
 PISOWIFI_COIN_READER_ENABLED=1
+PISOWIFI_COIN_RELAY_ENABLED=${coin_relay_enabled}
+PISOWIFI_GPIO_RELAY_LINE=${coin_relay_line}
 PISOWIFI_LAN_INTERFACE=${lan_if}
 PISOWIFI_DATABASE=/var/lib/pisowifi/pisowifi.sqlite3
 PISOWIFI_COIN_EVENT_TOKEN=${coin_event_token}
@@ -312,6 +325,8 @@ chmod 0600 /etc/pisowifi.env
 
 cat > /etc/pisowifi-coin.env <<EOF
 PISOWIFI_COIN_EVENT_TOKEN=${coin_event_token}
+PISOWIFI_COIN_RELAY_ENABLED=${coin_relay_enabled}
+PISOWIFI_GPIO_RELAY_LINE=${coin_relay_line}
 EOF
 chmod 0600 /etc/pisowifi-coin.env
 

@@ -192,6 +192,38 @@ class PortalTests(unittest.TestCase):
         self.assertGreaterEqual(status["coin_window_seconds"], 9)
         self.assertLessEqual(status["coin_window_seconds"], 10)
 
+    def test_internal_coin_slot_state_tracks_armed_window_and_requires_token(self):
+        self.app.config["COIN_READER_ENABLED"] = True
+        payment_id = self.start_payment()
+        with patch.dict("app.os.environ", {"PISOWIFI_COIN_EVENT_TOKEN": "event-secret"}):
+            unauthorized = self.client.get("/internal/coin-slot-state")
+            self.assertEqual(unauthorized.status_code, 403)
+
+            headers = {"Authorization": "Bearer event-secret"}
+            closed = self.client.get("/internal/coin-slot-state", headers=headers)
+            self.assertEqual(closed.status_code, 200)
+            self.assertFalse(closed.get_json()["open"])
+
+            armed = self.client.post(
+                f"/api/payment/{payment_id}/arm",
+                headers={"X-CSRF-Token": self.payment_csrf},
+            )
+            self.assertEqual(armed.status_code, 200)
+            opened = self.client.get("/internal/coin-slot-state", headers=headers)
+            self.assertTrue(opened.get_json()["open"])
+
+            db = sqlite3.connect(self.app.config["DATABASE"])
+            try:
+                db.execute(
+                    "UPDATE payments SET coin_armed_until=? WHERE id=?",
+                    (int(time.time()) - 1, payment_id),
+                )
+                db.commit()
+            finally:
+                db.close()
+            expired = self.client.get("/internal/coin-slot-state", headers=headers)
+            self.assertFalse(expired.get_json()["open"])
+
     def test_connect_now_requires_credit_and_finalizes_waiting_payment(self):
         self.app.config["COIN_READER_ENABLED"] = True
         payment_id = self.start_payment()
@@ -760,10 +792,10 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(dashboard.status_code, 200)
         self.assertIn(b'id="insert-coin"', dashboard.data)
         self.assertIn(b"Insert coin now", dashboard.data)
-        self.assertIn(b"Coins inserted", dashboard.data)
-        self.assertIn(b'id="coin-dialog-count">0 coins', dashboard.data)
-        self.assertIn(b"Time purchased", dashboard.data)
-        self.assertIn(b'id="coin-dialog-time">0 seconds', dashboard.data)
+        self.assertIn(b"Credit received", dashboard.data)
+        self.assertIn(b'id="coin-dialog-received">Waiting for coin', dashboard.data)
+        self.assertIn(b"Total credit", dashboard.data)
+        self.assertIn(b'id="coin-dialog-total">0 minutes', dashboard.data)
         csrf = re.search(rb'const csrf = "([^"]+)"', dashboard.data).group(1).decode()
 
         armed = self.client.post(

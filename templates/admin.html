@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="{{ color_theme }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -25,6 +25,11 @@
     .connection-list th,.connection-list td{padding:.55rem .4rem;border-bottom:1px solid #44365d;text-align:left;overflow-wrap:anywhere}
     .connection-list th{color:#a6faff}
     .table-scroll{overflow-x:auto}
+    .event-list{width:100%;border-collapse:collapse;font-size:.8rem}
+    .event-list th,.event-list td{padding:.55rem .4rem;border-bottom:1px solid #44365d;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+    .event-list th{color:#a6faff}
+    .event-pages{display:flex;justify-content:space-between;gap:1rem;margin-top:.75rem}
+    .event-pages a{color:#ff9daa;font-weight:700}
     :root{
       color-scheme:dark;
       --neon-cyan:#36f4ff;
@@ -143,9 +148,17 @@
     .secondary{border-color:#512634}
     .connection-list th{color:#ff9daa}
     .connection-list th,.connection-list td{border-bottom-color:#512634}
+    .event-list th{color:#ff9daa}
+    .event-list th,.event-list td{border-bottom-color:#512634}
+    .admin-session{display:flex;align-items:center;justify-content:space-between;gap:.8rem;margin:0 0 1.25rem;color:#ffdce2;font-size:.9rem}
+    .admin-session p{margin:0}
+    .logout-form{flex:none;margin:0;padding:0;border:0;background:transparent}
+    .logout-form button{margin:0}
+    @media(max-width:420px){.admin-session{align-items:flex-start;flex-direction:column}}
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
 </head>
-<body>
+<body class="admin-page">
   <main>
     <header class="brand-banner{% if custom_banner %} has-custom-banner{% endif %}" aria-label="611QZ Internet Solutions">
       {% if custom_banner %}
@@ -162,6 +175,13 @@
     </header>
     <p class="eyebrow">Piso WiFi</p>
     <h1>Admin settings</h1>
+    <div class="admin-session">
+      <p>Signed in as <strong>{{ admin_username }}</strong>. Session expires 15 minutes after sign-in.</p>
+      <form class="logout-form" method="post" action="/admin/logout">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit">Log out</button>
+      </form>
+    </div>
     {% if must_change_password %}
     <p class="notice" role="status">The default admin password is active. Set a new password before using the admin settings.</p>
     <form method="post" action="/admin/change-password">
@@ -175,7 +195,23 @@
       <button type="submit">Change password</button>
     </form>
     {% else %}
-    <p class="notice"><strong>Hardware notice:</strong> Physical coin GPIO is not enabled yet. Do not connect a coin signal directly to the Orange Pi.</p>
+    <form method="post" action="/admin/theme">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <h2>System color theme</h2>
+      <p>Choose the appearance used across the portal, session, and admin pages.</p>
+      <label for="color-theme">Theme</label>
+      <select id="color-theme" name="theme">
+        <option value="black" {% if color_theme == "black" %}selected{% endif %}>Black</option>
+        <option value="white" {% if color_theme == "white" %}selected{% endif %}>White</option>
+        <option value="rgb" {% if color_theme == "rgb" %}selected{% endif %}>RGB</option>
+      </select>
+      <button type="submit">Apply system theme</button>
+    </form>
+    {% if coin_reader_enabled %}
+    <p class="notice"><strong>Hardware status:</strong> Physical coin GPIO is configured as enabled. Use an isolated, verified 3.3 V-compatible interface; never connect the coin signal directly to the Orange Pi.</p>
+    {% else %}
+    <p class="notice"><strong>Hardware notice:</strong> Physical coin GPIO is not enabled yet, so physical coins cannot be accepted. Do not connect a coin signal directly to the Orange Pi.</p>
+    {% endif %}
     <form method="post" action="/admin/settings">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <h2>Coin rates</h2>
@@ -187,8 +223,38 @@
       <input id="minutes-10" name="minutes_per_10" type="number" min="1" max="1440" value="{{ minutes_per_10 }}" required>
       <label for="window">Payment window (seconds)</label>
       <input id="window" name="payment_window_seconds" type="number" min="30" max="900" value="{{ payment_window_seconds }}" required>
+      <h2>Per-client bandwidth limits</h2>
+      <p>OpenNDS applies these upload and download rate thresholds to each connected client independently. Saving a changed limit restarts OpenNDS briefly.</p>
+      <label for="upload-rate">Upload limit (kbps)</label>
+      <input id="upload-rate" name="upload_rate_kbps" type="number" min="64" max="100000" value="{{ upload_rate_kbps }}" required>
+      <label for="download-rate">Download limit (kbps)</label>
+      <input id="download-rate" name="download_rate_kbps" type="number" min="64" max="100000" value="{{ download_rate_kbps }}" required>
       <button type="submit">Save settings</button>
     </form>
+    <form class="secondary" method="post" action="/admin/vouchers">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <h2>Voucher generator</h2>
+      <p>Generate six-digit, single-use codes that grant Wi-Fi time without coins. Each voucher can grant up to 90 days (three months). Vouchers do not expire and are not included in coin revenue totals. Codes are shown only once.</p>
+      <label for="voucher-minutes">Minutes per voucher</label>
+      <input id="voucher-minutes" name="minutes" type="number" min="1" max="129600" value="30" required>
+      <label for="voucher-quantity">Number of vouchers</label>
+      <input id="voucher-quantity" name="quantity" type="number" min="1" max="50" value="1" required>
+      <button type="submit">Generate vouchers</button>
+    </form>
+    <section class="secondary" aria-labelledby="credits-title">
+      <h2 id="credits-title">Credits received</h2>
+      <p>Amounts are calculated from coins accepted by the portal since credit logging was installed.</p>
+      <div class="table-scroll">
+        <table class="connection-list">
+          <thead><tr><th>Period</th><th>Total</th></tr></thead>
+          <tbody>
+            <tr><td>Today</td><td>PHP {{ credit_totals.today }}</td></tr>
+            <tr><td>This week</td><td>PHP {{ credit_totals.this_week }}</td></tr>
+            <tr><td>This month</td><td>PHP {{ credit_totals.this_month }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
     <form class="secondary" method="post" action="/admin/banner" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <h2>Portal banner</h2>
@@ -215,6 +281,35 @@
       </div>
       {% else %}
       <p>No connected users recorded in this cycle.</p>
+      {% endif %}
+    </section>
+    <section class="secondary" aria-labelledby="events-title">
+      <h2 id="events-title">Machine event log</h2>
+      <p>Showing events {{ event_start }}–{{ event_end }} of {{ event_count }}, including credits, client connections and disconnects, and admin sign-ins, sign-outs, and changes.</p>
+      {% if event_rows %}
+      <div class="table-scroll">
+        <table class="event-list">
+          <thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead>
+          <tbody>
+            {% for event in event_rows %}
+            <tr>
+              <td>{{ event.occurred_at }}</td>
+              <td>{{ event.event_type }}</td>
+              <td>{{ event.message }}{% if event.client_mac %}<br>Client: {{ event.client_mac }}{% endif %}{% if event.source_ip %}<br>Source: {{ event.source_ip }}{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p>No events recorded yet.</p>
+      {% endif %}
+      {% if event_page_count > 1 %}
+      <nav class="event-pages" aria-label="Event log pages">
+        {% if event_page > 1 %}<a href="/admin?events_page={{ event_page - 1 }}">Newer events</a>{% else %}<span></span>{% endif %}
+        <span>Page {{ event_page }} of {{ event_page_count }}</span>
+        {% if event_page < event_page_count %}<a href="/admin?events_page={{ event_page + 1 }}">Older events</a>{% endif %}
+      </nav>
       {% endif %}
     </section>
     {% if custom_banner %}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en" data-theme="{{ color_theme }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin sign in — Piso WiFi</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff;background:#09070a;color-scheme:dark}
+    *{box-sizing:border-box}
+    body{min-height:100vh;display:grid;place-items:center;margin:0;padding:1.25rem;background:radial-gradient(ellipse at 10% 12%,#e11d4828,transparent 30rem),radial-gradient(ellipse at 90% 85%,#9f123920,transparent 32rem),#09070a}
+    main{width:min(100%,26rem);padding:clamp(1.25rem,5vw,2rem);border:1px solid transparent;border-radius:1rem;background:linear-gradient(145deg,#1b1015f5,#100b10f5) padding-box,linear-gradient(125deg,#ff526b,#a5163a 52%,#ef3154) border-box;box-shadow:0 1.5rem 4rem #0009,0 0 2rem #e11d4818}
+    h1{margin:.25rem 0 1rem;font-size:1.8rem}
+    p{line-height:1.5}
+    .eyebrow{margin:0;color:#ff9daa;font-size:.8rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+    .message{color:#ffccd3}
+    .error{color:#ff9daa;font-weight:700}
+    form{margin-top:1.5rem}
+    label{display:block;margin:1rem 0 .4rem;font-weight:650}
+    input{width:100%;padding:.75rem;border:1px solid #713142;border-radius:.5rem;background:#10090e;color:#fff;font:inherit}
+    input:focus,button:focus{outline:3px solid #ff7180;outline-offset:2px}
+    button{width:100%;margin-top:1.25rem;padding:.8rem;border:1px solid #ffffff38;border-radius:.55rem;background:linear-gradient(105deg,#d92343,#b8173c 55%,#86152f);color:#fff;font:inherit;font-weight:700;cursor:pointer}
+    button:hover{background:linear-gradient(105deg,#f13a57,#d32348 55%,#a51a37)}
+    .session-note{margin:1.25rem 0 0;color:#f6dce0;font-size:.9rem}
+  </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+</head>
+<body class="admin-login-page">
+  <main>
+    <p class="eyebrow">Piso WiFi</p>
+    <h1>Admin sign in</h1>
+    {% if message %}<p class="message" role="status">{{ message }}</p>{% endif %}
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" action="/admin/login">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="username">Username</label>
+      <input id="username" name="username" type="text" autocomplete="username" required autofocus>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+    </form>
+    <p class="session-note">Admin access automatically expires 15 minutes after sign-in. Log out to end the session sooner.</p>
+  </main>
+</body>
+</html>

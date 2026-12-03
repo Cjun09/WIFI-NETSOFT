@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="{{ color_theme }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -34,16 +34,22 @@
     .coin-dialog::backdrop{background:#02070ccc;backdrop-filter:blur(5px)}
     .dialog-top{display:flex;align-items:center;justify-content:space-between}
     .dialog-coin{width:2.8rem;height:2.8rem;display:grid;place-items:center;border:1px solid #ffe4a988;border-radius:50%;background:radial-gradient(circle at 35% 28%,#ffe8b5,#dba64e);color:#613e20;font-family:Georgia,serif;font-size:1.6rem}
-    .dialog-close{width:2.25rem;height:2.25rem;min-height:0;padding:0;border:1px solid #405260;border-radius:50%;background:#ffffff08;color:#d4e0e8;font-size:1.15rem;cursor:pointer}
+    .dialog-close{display:inline-flex;align-items:center;justify-content:center;gap:.35rem;min-height:2.5rem;padding:.45rem .75rem;border:1px solid #405260;border-radius:.75rem;background:#ffffff08;color:#d4e0e8;font:inherit;font-size:.84rem;font-weight:700;cursor:pointer}
     .dialog-close:hover{background:#ffffff18}
     .dialog-close:focus-visible,.coin-button:focus-visible{outline:3px solid #8ebcff;outline-offset:3px}
     .coin-dialog h2{margin:1rem 0 .4rem;font-size:1.5rem;letter-spacing:-.03em}
     .coin-dialog p{color:#b4c3ce;font-size:.88rem;line-height:1.55}
     .coin-dialog .dialog-copy{margin:.25rem 0 1.2rem}
-    .dialog-credit-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem;margin:.9rem 0 1.15rem;text-align:left}
+    .dialog-credit-summary{display:grid;grid-template-columns:1fr;gap:.65rem;margin:.9rem 0 1.15rem;text-align:center}
     .dialog-credit-item{display:grid;gap:.3rem;min-width:0;padding:.75rem;border:1px solid #405667;border-radius:.8rem;background:#ffffff08}
     .dialog-credit-item span{color:#b4c3ce;font-size:.78rem;font-weight:650}
     .dialog-credit-item strong{color:#8ffaff;font-size:1.3rem;line-height:1.2;font-variant-numeric:tabular-nums}
+    .dialog-credit-item.received-credit{justify-items:center;padding:1rem .75rem;border-color:#8ffaff;background:#8ffaff10;text-align:center}
+    .dialog-credit-item.received-credit span{font-size:.76rem;letter-spacing:.08em;text-transform:uppercase}
+    .dialog-credit-item.received-credit strong{font-size:clamp(2rem,10vw,2.7rem);line-height:1.05}
+    .dialog-credit-item.received-credit.has-credit{border-width:2px;box-shadow:0 0 1rem #8ffaff66}
+    .dialog-credit-item.total-credit{display:flex;align-items:center;justify-content:space-between;text-align:left}
+    .dialog-credit-item.total-credit strong{font-size:1.05rem}
     .progress-track{height:.65rem;overflow:hidden;border:1px solid #334956;border-radius:999px;background:#08121a}
     .progress-track span{display:block;width:100%;height:100%;border-radius:inherit;background:linear-gradient(90deg,#8ebcff,#94e0bd);transition:width .12s linear}
     .countdown{margin:.65rem 0 0!important;color:#edf4f8!important;font-variant-numeric:tabular-nums}
@@ -54,6 +60,11 @@
     .hint{color:#cbd5e1;font-size:.9rem;line-height:1.5}
     .coin-summary{margin-top:.65rem;color:#bbf7d0}
     .coin-summary[hidden]{display:none}
+    .voucher-form{margin-top:1rem;padding:1rem;border:1px solid #334155;border-radius:.75rem;background:#0b1220}
+    .voucher-form label{display:block;margin-bottom:.45rem;color:#e2e8f0;font-weight:700}
+    .voucher-form input{width:100%;padding:.7rem;border:1px solid #475569;border-radius:.55rem;background:#0b1220;color:#f8fafc;font:inherit;letter-spacing:.15em}
+    .voucher-form button{width:100%;margin-top:.7rem}
+    .voucher-message{min-height:1.4em;margin:.6rem 0 0;color:#bbf7d0;font-size:.88rem}
     :root{
       color-scheme:dark;
       --neon-cyan:#36f4ff;
@@ -204,13 +215,16 @@
     .coin-dialog::backdrop{background:#100409df}
     .dialog-credit-item{border-color:#743045;background:#ffffff08}
     .dialog-credit-item strong{color:#ff9daa}
+    .dialog-credit-item.received-credit{border-color:#ff7180;background:#ff718010}
+    .dialog-credit-item.received-credit.has-credit{box-shadow:0 0 1rem #ff718066}
     .dialog-close{border-color:#713142;background:#211017}
     .progress-track{border-color:#713142;background:#10090e}
     .progress-track span{background:linear-gradient(90deg,var(--neon-cyan),#ff9b86,var(--neon-pink))}
     .countdown strong{color:var(--neon-cyan)}
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
 </head>
-<body>
+<body class="dashboard-page">
   <main>
     <header class="brand-banner{% if custom_banner %} has-custom-banner{% endif %}" aria-label="611QZ Internet Solutions">
       <img class="brand-banner-image" src="{{ banner_url }}" alt="" aria-hidden="true">
@@ -243,6 +257,15 @@
       <p class="coin-action-hint">The slot will recognize one coin for 30 seconds.</p>
       {% endif %}
     </section>
+    {% if can_redeem_voucher %}
+    <form id="voucher-form" class="voucher-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="voucher-code">Six-digit voucher code</label>
+      <input id="voucher-code" name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required>
+      <button id="redeem-voucher" type="submit">Redeem voucher</button>
+      <p id="voucher-message" class="voucher-message" role="status" aria-live="polite"></p>
+    </form>
+    {% endif %}
     {% if can_insert_coin %}
     <p id="notice" class="notice" role="status" aria-live="polite">Press Insert Coin, then place one coin in the slot within 30 seconds.</p>
     {% elif coin_reader_enabled %}
@@ -263,24 +286,25 @@
   <dialog id="coin-dialog" class="coin-dialog" aria-labelledby="coin-dialog-title">
     <div class="dialog-top">
       <span class="dialog-coin" aria-hidden="true">₱</span>
-      <button class="dialog-close" id="close-coin-dialog" type="button" aria-label="Close coin prompt">×</button>
+      <button class="dialog-close" id="close-coin-dialog" type="button" aria-label="Close coin prompt"><span aria-hidden="true">×</span> Close</button>
     </div>
     <h2 id="coin-dialog-title">Insert coin now</h2>
     <p class="dialog-copy" id="coin-dialog-copy" aria-live="polite">Contacting the payment service. Please wait and do not insert a coin yet.</p>
     <div class="dialog-credit-summary" aria-live="polite">
-      <div class="dialog-credit-item">
-        <span>Credit received</span>
-        <strong id="coin-dialog-received">Waiting for coin</strong>
-      </div>
-      <div class="dialog-credit-item">
+      <div class="dialog-credit-item total-credit">
         <span>Total credit</span>
         <strong id="coin-dialog-total">0 minutes</strong>
+      </div>
+      <div class="dialog-credit-item received-credit">
+        <span>Credit received</span>
+        <strong id="coin-dialog-received">Waiting for coin</strong>
       </div>
     </div>
     <div class="progress-track" role="progressbar" aria-label="Time remaining to insert coin" aria-valuemin="0" aria-valuemax="30" aria-valuanow="0" hidden>
       <span id="coin-progress"></span>
     </div>
     <p class="countdown" hidden><strong id="coin-countdown">30</strong> seconds remaining</p>
+    <button class="connect-button" id="dialog-connect-now" type="button">Connect Now</button>
   </dialog>
   {% endif %}
   <script>
@@ -294,6 +318,11 @@
     const resumeButton = document.getElementById("resume");
     const endButton = document.getElementById("end");
     const insertButton = document.getElementById("insert-coin");
+    const dialogConnectButton = document.getElementById("dialog-connect-now");
+    const browseLink = document.querySelector(".actions .browse");
+    const voucherForm = document.getElementById("voucher-form");
+    const voucherMessage = document.getElementById("voucher-message");
+    const redeemVoucherButton = document.getElementById("redeem-voucher");
     const coinDialog = document.getElementById("coin-dialog");
     const coinDialogTitle = document.getElementById("coin-dialog-title");
     const coinDialogCopy = document.getElementById("coin-dialog-copy");
@@ -333,6 +362,7 @@
     }
 
     function updateCoinDialogReceived(creditReceivedSeconds = null) {
+      coinDialogReceived.parentElement.classList.toggle("has-credit", creditReceivedSeconds > 0);
       coinDialogReceived.textContent = creditReceivedSeconds === null
         ? "Waiting for coin"
         : creditReceivedSeconds > 0
@@ -397,6 +427,10 @@
       pauseButton.disabled = currentStatus !== "credited";
       resumeButton.disabled = currentStatus !== "paused";
       endButton.disabled = !["credited", "paused", "waiting"].includes(currentStatus);
+      if (dialogConnectButton) {
+        dialogConnectButton.disabled =
+          paymentExpired || !["credited", "paused"].includes(currentStatus);
+      }
     }
 
     async function refresh() {
@@ -469,6 +503,46 @@
         statusNode.textContent = error.message;
         await refresh();
       }
+    }
+
+    if (dialogConnectButton) {
+      dialogConnectButton.addEventListener("click", async () => {
+        stopCoinWindow();
+        if (currentStatus === "paused") await control("resume");
+        if (currentStatus === "credited" && browseLink) {
+          window.location.assign(browseLink.href);
+        }
+      });
+    }
+
+    if (voucherForm) {
+      voucherForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        redeemVoucherButton.disabled = true;
+        voucherMessage.textContent = "Redeeming voucher...";
+        try {
+          const response = await fetch(`/api/payment/${encodeURIComponent(paymentId)}/voucher`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              "X-CSRF-Token": csrf
+            },
+            body: new URLSearchParams(new FormData(voucherForm))
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || "Could not redeem voucher");
+          remainingSeconds = Number(data.remaining_seconds) || 0;
+          lastTick = Date.now();
+          renderTimer();
+          voucherMessage.textContent = `Voucher accepted. ${formatDuration(data.added_seconds)} added.`;
+          noticeNode.textContent = "Voucher time has been added to your session.";
+          voucherForm.reset();
+        } catch (error) {
+          voucherMessage.textContent = error.message || "Could not redeem voucher";
+        } finally {
+          redeemVoucherButton.disabled = false;
+        }
+      });
     }
 
     if (insertButton) {

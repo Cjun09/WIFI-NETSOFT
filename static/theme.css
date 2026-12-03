@@ -1,0 +1,861 @@
+html[data-theme="black"] {
+  color-scheme: dark;
+  --theme-bg: #000;
+  --theme-surface: #0b0b0b;
+  --theme-raised: #151515;
+  --theme-text: #f5f5f5;
+  --theme-muted: #b8b8b8;
+  --theme-border: #414141;
+  --theme-accent: #fff;
+  --theme-link: #fff;
+  --theme-button-bg: #f5f5f5;
+  --theme-button-fg: #050505;
+  --theme-control: #080808;
+  --dialog-bg: #101010;
+  --dialog-panel: #191919;
+  --dialog-text: #f8fafc;
+  --dialog-muted: #cbd5e1;
+  --dialog-border: #8b5cf6;
+  --dialog-value: #ff9aaf;
+  --dialog-track: #100d12;
+  --dialog-track-border: #843b56;
+}
+
+html[data-theme="white"] {
+  color-scheme: light;
+  --theme-bg: #f8fafc;
+  --theme-surface: #fff;
+  --theme-raised: #f1f5f9;
+  --theme-text: #111827;
+  --theme-muted: #475569;
+  --theme-border: #cbd5e1;
+  --theme-accent: #1d4ed8;
+  --theme-link: #1d4ed8;
+  --theme-button-bg: #1d4ed8;
+  --theme-button-fg: #fff;
+  --theme-control: #fff;
+  --dialog-bg: #fff;
+  --dialog-panel: #f8fafc;
+  --dialog-text: #111827;
+  --dialog-muted: #475569;
+  --dialog-border: #7c3aed;
+  --dialog-value: #be185d;
+  --dialog-track: #e5e7eb;
+  --dialog-track-border: #be185d;
+}
+
+html[data-theme="rgb"] {
+  color-scheme: dark;
+  --theme-bg: #050505;
+  --theme-surface: #101010;
+  --theme-raised: #191919;
+  --theme-text: #f8fafc;
+  --theme-muted: #cbd5e1;
+  --theme-border: #8b5cf6;
+  --theme-accent: #22d3ee;
+  --theme-link: #67e8f9;
+  --theme-button-bg: linear-gradient(110deg, #be123c, #c2410c, #a16207, #15803d, #0369a1, #6d28d9, #be123c);
+  --theme-button-fg: #fff;
+  --theme-control: #080808;
+  --dialog-bg: #101010;
+  --dialog-panel: #191919;
+  --dialog-text: #f8fafc;
+  --dialog-muted: #cbd5e1;
+  --dialog-border: #8b5cf6;
+  --dialog-value: #ff9aaf;
+  --dialog-track: #100d12;
+  --dialog-track-border: #843b56;
+}
+
+html[data-theme] body {
+  background: var(--theme-bg) !important;
+  color: var(--theme-text) !important;
+}
+
+html[data-theme] main,
+html[data-theme] .shell,
+html[data-theme] .payment-card,
+html[data-theme] .rates,
+html[data-theme] .metric,
+html[data-theme] .rate,
+html[data-theme] .voucher-form,
+html[data-theme] .coin-dialog,
+html[data-theme] .secondary,
+html[data-theme] form:not(.logout-form),
+html[data-theme] .brand-banner,
+html[data-theme] .coin-summary,
+html[data-theme] .dialog-credit-item {
+  border-color: var(--theme-border) !important;
+  background: var(--theme-surface) !important;
+  color: var(--theme-text) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme] .rate,
+html[data-theme] .metric,
+html[data-theme] .rates,
+html[data-theme] .voucher-form,
+html[data-theme] .coin-summary,
+html[data-theme] .dialog-credit-item {
+  background: var(--theme-raised) !important;
+}
+
+html[data-theme] h1,
+html[data-theme] h2,
+html[data-theme] h3,
+html[data-theme] .brand-name,
+html[data-theme] .banner-wordmark,
+html[data-theme] .timer,
+html[data-theme] .rate strong,
+html[data-theme] .metric strong,
+html[data-theme] .card-label,
+html[data-theme] .voucher-code {
+  color: var(--theme-text) !important;
+}
+
+html[data-theme] p,
+html[data-theme] label,
+html[data-theme] .hint,
+html[data-theme] .intro,
+html[data-theme] .reader-note,
+html[data-theme] .session-note,
+html[data-theme] .coin-action-hint,
+html[data-theme] .dialog-copy,
+html[data-theme] .metric span,
+html[data-theme] .banner-subtitle {
+  color: var(--theme-muted) !important;
+}
+
+html[data-theme] .status,
+html[data-theme] .notice {
+  border-color: var(--theme-border) !important;
+  background: var(--theme-raised) !important;
+  color: var(--theme-text) !important;
+}
+
+html[data-theme] a,
+html[data-theme] .brand,
+html[data-theme] .admin-link,
+html[data-theme] .eyebrow,
+html[data-theme] .rate-coin,
+html[data-theme] .banner-kicker,
+html[data-theme] .event-pages a,
+html[data-theme] .connection-list th,
+html[data-theme] .event-list th {
+  color: var(--theme-link) !important;
+}
+
+html[data-theme] input,
+html[data-theme] select {
+  border-color: var(--theme-border) !important;
+  background: var(--theme-control) !important;
+  color: var(--theme-text) !important;
+}
+
+html[data-theme] select {
+  display: block;
+  width: min(100%, 18rem);
+  min-height: 2.8rem;
+  padding: .65rem .75rem;
+  border-radius: .5rem;
+  font: inherit;
+}
+
+html[data-theme] button,
+html[data-theme] .browse,
+html[data-theme] .admin-link {
+  border-color: var(--theme-border) !important;
+  background: var(--theme-button-bg) !important;
+  color: var(--theme-button-fg) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme] button:disabled {
+  opacity: .55;
+}
+
+html[data-theme] input:focus,
+html[data-theme] select:focus,
+html[data-theme] button:focus-visible,
+html[data-theme] a:focus-visible {
+  outline: 3px solid var(--theme-accent) !important;
+  outline-offset: 3px;
+}
+
+html[data-theme] .connection-list th,
+html[data-theme] .connection-list td,
+html[data-theme] .event-list th,
+html[data-theme] .event-list td {
+  border-bottom-color: var(--theme-border) !important;
+  color: var(--theme-text);
+}
+
+html[data-theme="white"] .brand-banner.has-custom-banner:before {
+  background: linear-gradient(90deg, #ffffffed, #ffffffa8 58%, #ffffff20) !important;
+}
+
+html[data-theme="black"] .brand-banner:not(.has-custom-banner):before {
+  background: radial-gradient(ellipse at 70% 50%, #ffffff0d, transparent 35%) !important;
+}
+
+html[data-theme="black"] .brand-banner.has-custom-banner:before,
+html[data-theme="rgb"] .brand-banner.has-custom-banner:before {
+  background: linear-gradient(90deg, #050505ee, #050505a8 58%, #05050520) !important;
+}
+
+html[data-theme="rgb"] .brand-banner {
+  border: 1px solid transparent !important;
+  background: linear-gradient(#101010, #101010) padding-box, linear-gradient(110deg, #ef4444, #f97316, #eab308, #22c55e, #06b6d4, #3b82f6, #a855f7, #ec4899) border-box !important;
+}
+
+html[data-theme="rgb"] .brand-banner:not(.has-custom-banner):before {
+  background: radial-gradient(ellipse at 25% 50%, #ef444422, transparent 30%), radial-gradient(ellipse at 75% 50%, #22d3ee22, transparent 30%) !important;
+}
+
+html[data-theme="rgb"] h1,
+html[data-theme="rgb"] .banner-wordmark {
+  background: linear-gradient(90deg, #f87171, #fb923c, #facc15, #4ade80, #22d3ee, #818cf8, #e879f9);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+}
+
+html[data-theme] .coin-dialog {
+  box-sizing: border-box !important;
+  width: min(calc(100vw - 3rem), 48rem) !important;
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: clamp(1.25rem, 5vw, 3rem) !important;
+  border: 1.5px solid var(--dialog-border) !important;
+  border-radius: 2rem !important;
+  background: var(--dialog-bg) !important;
+  box-shadow: 0 2rem 5rem #000c, 0 0 1.8rem #8b5cf633 !important;
+  color: var(--dialog-text) !important;
+  text-align: center;
+}
+
+html[data-theme] .coin-dialog::backdrop {
+  background: #07050cdd !important;
+  backdrop-filter: blur(4px);
+}
+
+html[data-theme] .coin-dialog .dialog-top {
+  margin-bottom: 1.4rem;
+}
+
+html[data-theme] .coin-dialog .dialog-coin {
+  width: clamp(4.5rem, 12vw, 5.8rem);
+  height: clamp(4.5rem, 12vw, 5.8rem);
+  border: 2px solid #36f4ff !important;
+  background: linear-gradient(140deg, #36f4ff, #9270ff 55%, #ff48d8) !important;
+  box-shadow: 0 0 1.8rem #36f4ff40 !important;
+  color: transparent !important;
+  font-size: 0;
+}
+
+html[data-theme] .coin-dialog .dialog-close {
+  border: 1px solid var(--dialog-border) !important;
+  border-radius: 999px;
+  background: var(--dialog-panel) !important;
+  box-shadow: none !important;
+  color: var(--dialog-muted) !important;
+}
+
+html[data-theme] .coin-dialog h2 {
+  margin: 0 0 .65rem;
+  color: var(--dialog-text) !important;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(2rem, 6vw, 3rem);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.1;
+}
+
+html[data-theme] .coin-dialog .dialog-copy {
+  max-width: 42rem;
+  margin: 0 auto 1.25rem !important;
+  color: var(--dialog-muted) !important;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.05rem, 3.2vw, 1.55rem) !important;
+  line-height: 1.45;
+}
+
+html[data-theme] .coin-dialog .dialog-credit-summary {
+  display: grid;
+  gap: .9rem;
+  margin: 1rem 0 1.8rem;
+}
+
+html[data-theme] .coin-dialog .dialog-credit-item {
+  min-width: 0;
+  border: 1px solid var(--dialog-border) !important;
+  border-radius: 1.5rem;
+  background: var(--dialog-panel) !important;
+  box-shadow: none !important;
+  color: var(--dialog-text) !important;
+}
+
+html[data-theme] .coin-dialog .dialog-credit-item.total-credit {
+  display: grid !important;
+  justify-items: center;
+  gap: .15rem;
+  min-height: 11rem;
+  padding: 1rem clamp(.8rem, 4vw, 2rem) 1.35rem !important;
+  border-width: 3px !important;
+  border-radius: 1.7rem;
+  text-align: center;
+}
+
+html[data-theme] .coin-dialog .dialog-credit-item.total-credit span {
+  color: var(--dialog-muted) !important;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.2rem, 4vw, 1.9rem);
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+
+html[data-theme] .coin-dialog .dialog-credit-item.total-credit strong {
+  color: var(--dialog-value) !important;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(2rem, 7.5vw, 4rem);
+  font-weight: 400;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+html[data-theme] .coin-dialog .dialog-credit-item.received-credit {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  min-height: 5.8rem;
+  padding: .9rem clamp(1rem, 4vw, 2rem) !important;
+  border-width: 1px !important;
+  border-radius: 1.5rem;
+  background: var(--dialog-panel) !important;
+  text-align: left;
+}
+
+html[data-theme] .coin-dialog .dialog-credit-item.received-credit span {
+  color: var(--dialog-muted) !important;
+  font-size: clamp(.8rem, 2.4vw, 1.15rem);
+  letter-spacing: .1em;
+}
+
+html[data-theme] .coin-dialog .dialog-credit-item.received-credit strong {
+  color: var(--dialog-value) !important;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.4rem, 5vw, 2.5rem);
+  font-weight: 400;
+  line-height: 1.15;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+html[data-theme] .coin-dialog .dialog-credit-item.received-credit.has-credit {
+  border-width: 1px !important;
+  box-shadow: 0 0 1rem #8b5cf633 !important;
+}
+
+html[data-theme] .coin-dialog .progress-track {
+  height: 1.1rem;
+  border-color: var(--dialog-track-border);
+  background: var(--dialog-track);
+}
+
+html[data-theme] .coin-dialog .progress-track span {
+  background: linear-gradient(90deg, #ff91a7, #ff365c);
+}
+
+html[data-theme] .coin-dialog .countdown {
+  margin: 1rem 0 .35rem !important;
+  color: var(--dialog-muted) !important;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.2rem, 4vw, 1.6rem) !important;
+}
+
+html[data-theme] .coin-dialog .countdown strong {
+  color: var(--dialog-value) !important;
+  font-size: clamp(1.8rem, 5vw, 2.3rem);
+}
+
+html[data-theme] .coin-dialog .connect-button {
+  display: block;
+  width: auto !important;
+  min-width: min(16rem, 100%);
+  max-width: 100%;
+  min-height: 4rem !important;
+  margin: .4rem auto 0;
+  padding: .85rem 1.3rem !important;
+  border: 1px solid var(--dialog-border) !important;
+  border-radius: 1.4rem;
+  background: linear-gradient(105deg, #e62b1e, #f18a09 22%, #168f49 45%, #136ab9 68%, #7040df 84%, #e52b77) !important;
+  box-shadow: 0 0 1rem #8b5cf633 !important;
+  color: #fff !important;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.3rem, 4.5vw, 1.8rem) !important;
+  font-weight: 400;
+}
+
+html[data-theme] .coin-dialog .connect-button:hover {
+  filter: brightness(1.15);
+}
+
+html[data-theme] .coin-dialog .connect-button:disabled {
+  border-color: #555 !important;
+  background: #333 !important;
+  box-shadow: none !important;
+  color: #999 !important;
+  opacity: .65;
+}
+
+@media (max-width: 480px) {
+  html[data-theme] .coin-dialog {
+    width: calc(100vw - 1.5rem) !important;
+    max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem);
+    padding: 1.1rem !important;
+    border-radius: 1.5rem !important;
+  }
+
+  html[data-theme] .coin-dialog .dialog-credit-item.total-credit {
+    min-height: 8.5rem;
+  }
+
+  html[data-theme] .coin-dialog .dialog-credit-item.received-credit {
+    flex-wrap: wrap;
+    min-height: 4.8rem;
+  }
+}
+
+html[data-theme] body.admin-page {
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: clamp(.65rem, 2vw, 1.75rem);
+}
+
+html[data-theme] body.admin-page > main {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-content: start;
+  gap: clamp(.75rem, 1.4vw, 1.25rem);
+  width: min(100%, 88rem);
+  margin: clamp(.5rem, 2vh, 1.5rem) auto;
+  padding: clamp(1rem, 2.4vw, 2rem);
+}
+
+html[data-theme] body.admin-page > main > .brand-banner,
+html[data-theme] body.admin-page > main > .eyebrow,
+html[data-theme] body.admin-page > main > h1,
+html[data-theme] body.admin-page > main > .admin-session,
+html[data-theme] body.admin-page > main > .message {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-right: 0;
+  margin-left: 0;
+}
+
+html[data-theme] body.admin-page > main > .brand-banner,
+html[data-theme] body.admin-page > main > .admin-session,
+html[data-theme] body.admin-page > main > form,
+html[data-theme] body.admin-page > main > section {
+  min-width: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+html[data-theme] body.admin-page > main > form[action="/admin/theme"],
+html[data-theme] body.admin-page > main > form[action="/admin/vouchers"],
+html[data-theme] body.admin-page > main > section[aria-labelledby="credits-title"],
+html[data-theme] body.admin-page > main > form[action="/admin/banner"],
+html[data-theme] body.admin-page > main > section[aria-labelledby="connections-title"],
+html[data-theme] body.admin-page > main > form[action="/admin/banner/reset"],
+html[data-theme] body.admin-page > main > form[action="/admin/test-coin"] {
+  grid-column: span 6;
+}
+
+html[data-theme] body.admin-page > main > p.notice {
+  grid-column: span 6;
+  min-width: 0;
+  margin: 0;
+}
+
+html[data-theme] body.admin-page > main > form[action="/admin/settings"],
+html[data-theme] body.admin-page > main > form[action="/admin/change-password"],
+html[data-theme] body.admin-page > main > section[aria-labelledby="events-title"] {
+  grid-column: 1 / -1;
+}
+
+html[data-theme] body.admin-page > main > section.secondary {
+  padding: clamp(.9rem, 1.8vw, 1.4rem);
+  border: 1px solid var(--theme-border);
+  border-radius: .9rem;
+  background: var(--theme-surface);
+}
+
+html[data-theme] body.admin-page > main > form[action="/admin/settings"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 1.2fr);
+  align-items: center;
+  gap: .55rem 1rem;
+}
+
+html[data-theme] body.admin-page > main > form[action="/admin/theme"],
+html[data-theme] body.admin-page > main > form[action="/admin/vouchers"],
+html[data-theme] body.admin-page > main > form[action="/admin/banner"],
+html[data-theme] body.admin-page > main > form[action="/admin/change-password"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-content: start;
+  gap: .55rem 1rem;
+}
+
+html[data-theme] body.admin-page > main > form[action="/admin/settings"] > h2,
+html[data-theme] body.admin-page > main > form[action="/admin/settings"] > p,
+html[data-theme] body.admin-page > main > form[action="/admin/settings"] > button,
+html[data-theme] body.admin-page > main > form[action="/admin/theme"] > h2,
+html[data-theme] body.admin-page > main > form[action="/admin/theme"] > p,
+html[data-theme] body.admin-page > main > form[action="/admin/theme"] > button,
+html[data-theme] body.admin-page > main > form[action="/admin/vouchers"] > h2,
+html[data-theme] body.admin-page > main > form[action="/admin/vouchers"] > p,
+html[data-theme] body.admin-page > main > form[action="/admin/vouchers"] > button,
+html[data-theme] body.admin-page > main > form[action="/admin/banner"] > h2,
+html[data-theme] body.admin-page > main > form[action="/admin/banner"] > p,
+html[data-theme] body.admin-page > main > form[action="/admin/banner"] > img,
+html[data-theme] body.admin-page > main > form[action="/admin/banner"] > button,
+html[data-theme] body.admin-page > main > form[action="/admin/change-password"] > h2,
+html[data-theme] body.admin-page > main > form[action="/admin/change-password"] > p,
+html[data-theme] body.admin-page > main > form[action="/admin/change-password"] > button {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+html[data-theme] body.admin-page > main > form[action="/admin/settings"] > label,
+html[data-theme] body.admin-page > main > form[action="/admin/theme"] > label,
+html[data-theme] body.admin-page > main > form[action="/admin/vouchers"] > label,
+html[data-theme] body.admin-page > main > form[action="/admin/banner"] > label,
+html[data-theme] body.admin-page > main > form[action="/admin/change-password"] > label {
+  grid-column: 1;
+  min-width: 0;
+  margin: .2rem 0;
+}
+
+html[data-theme] body.admin-page > main > form[action="/admin/settings"] > input:not([type="hidden"]),
+html[data-theme] body.admin-page > main > form[action="/admin/theme"] > select,
+html[data-theme] body.admin-page > main > form[action="/admin/vouchers"] > input:not([type="hidden"]),
+html[data-theme] body.admin-page > main > form[action="/admin/banner"] > input:not([type="hidden"]),
+html[data-theme] body.admin-page > main > form[action="/admin/change-password"] > input:not([type="hidden"]) {
+  grid-column: 2;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+}
+
+html[data-theme] body.admin-page > main > form[action="/admin/settings"] > button,
+html[data-theme] body.admin-page > main > form[action="/admin/theme"] > button,
+html[data-theme] body.admin-page > main > form[action="/admin/vouchers"] > button,
+html[data-theme] body.admin-page > main > form[action="/admin/banner"] > button,
+html[data-theme] body.admin-page > main > form[action="/admin/change-password"] > button {
+  justify-self: start;
+  max-width: 100%;
+  margin: .4rem 0 0;
+}
+
+html[data-theme] body.admin-page .table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+html[data-theme] body.admin-page .connection-list,
+html[data-theme] body.admin-page .event-list {
+  table-layout: fixed;
+}
+
+html[data-theme] body.admin-page .event-pages {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+html[data-theme] body.portal-page {
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: clamp(.6rem, 2.4vw, 1.8rem);
+}
+
+html[data-theme] body.portal-page > .shell {
+  width: min(100%, 78rem);
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+  gap: clamp(1rem, 3vw, 2.5rem);
+  padding: clamp(1rem, 3vw, 2.5rem);
+}
+
+html[data-theme] body.portal-page .shell > *,
+html[data-theme] body.dashboard-page > main > * {
+  min-width: 0;
+}
+
+html[data-theme] body.portal-page .topbar {
+  flex-wrap: wrap;
+}
+
+html[data-theme] body.portal-page .rates {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+html[data-theme] body.portal-page input,
+html[data-theme] body.portal-page button,
+html[data-theme] body.portal-page .browse,
+html[data-theme] body.dashboard-page input,
+html[data-theme] body.dashboard-page button,
+html[data-theme] body.dashboard-page .browse {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+html[data-theme] body.dashboard-page {
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: clamp(.6rem, 2.4vw, 1.8rem);
+  place-items: start center;
+}
+
+html[data-theme] body.dashboard-page > main {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: clamp(.75rem, 1.5vw, 1.25rem);
+  width: min(100%, 60rem);
+  margin: auto;
+  padding: clamp(1rem, 2.5vw, 2rem);
+}
+
+html[data-theme] body.dashboard-page > main > .brand-banner,
+html[data-theme] body.dashboard-page > main > .top,
+html[data-theme] body.dashboard-page > main > h1,
+html[data-theme] body.dashboard-page > main > .status,
+html[data-theme] body.dashboard-page > main > .timer,
+html[data-theme] body.dashboard-page > main > .notice,
+html[data-theme] body.dashboard-page > main > .coin-summary,
+html[data-theme] body.dashboard-page > main > .actions,
+html[data-theme] body.dashboard-page > main > .hint,
+html[data-theme] body.dashboard-page > main > .voucher-form {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  margin-right: 0;
+  margin-left: 0;
+}
+
+html[data-theme] body.dashboard-page > main > .brand-banner,
+html[data-theme] body.dashboard-page > main > .top,
+html[data-theme] body.dashboard-page > main > .status,
+html[data-theme] body.dashboard-page > main > .timer,
+html[data-theme] body.dashboard-page > main > .speed,
+html[data-theme] body.dashboard-page > main > .rates,
+html[data-theme] body.dashboard-page > main > .voucher-form,
+html[data-theme] body.dashboard-page > main > .notice,
+html[data-theme] body.dashboard-page > main > .coin-summary,
+html[data-theme] body.dashboard-page > main > .actions,
+html[data-theme] body.dashboard-page > main > .hint {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+html[data-theme] body.admin-login-page,
+html[data-theme] body.voucher-codes-page {
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: clamp(.65rem, 3vw, 2rem);
+}
+
+html[data-theme] body.admin-login-page > main {
+  width: min(100%, 32rem);
+}
+
+html[data-theme] body.voucher-codes-page > main {
+  width: min(100%, 56rem);
+}
+
+html[data-theme] body.voucher-codes-page ul {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+}
+
+html[data-theme] body.voucher-codes-page code {
+  font-size: clamp(1.1rem, 5vw, 1.5rem);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 860px) {
+  html[data-theme] body.admin-page > main {
+    display: block;
+    width: min(100%, 52rem);
+  }
+
+  html[data-theme] body.admin-page > main > * {
+    margin-top: 0;
+    margin-bottom: 1rem;
+  }
+
+  html[data-theme] body.admin-page > main > form[action="/admin/settings"],
+  html[data-theme] body.admin-page > main > form[action="/admin/theme"],
+  html[data-theme] body.admin-page > main > form[action="/admin/vouchers"],
+  html[data-theme] body.admin-page > main > form[action="/admin/banner"],
+  html[data-theme] body.admin-page > main > form[action="/admin/change-password"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  html[data-theme] body.admin-page > main > form[action="/admin/settings"] > button,
+  html[data-theme] body.admin-page > main > form[action="/admin/theme"] > button,
+  html[data-theme] body.admin-page > main > form[action="/admin/vouchers"] > button,
+  html[data-theme] body.admin-page > main > form[action="/admin/banner"] > button,
+  html[data-theme] body.admin-page > main > form[action="/admin/change-password"] > button {
+    justify-self: start;
+  }
+
+  html[data-theme] body.portal-page > .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-theme] body.portal-page .rates-section,
+  html[data-theme] body.portal-page .topbar,
+  html[data-theme] body.portal-page .footer {
+    grid-column: 1 / -1;
+  }
+
+  html[data-theme] body.dashboard-page > main {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(100%, 44rem);
+  }
+
+  html[data-theme] body.dashboard-page > main > * {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  html[data-theme] body.admin-page {
+    padding: .5rem;
+  }
+
+  html[data-theme] body.admin-page > main {
+    padding: .9rem;
+    border-radius: 1rem;
+  }
+
+  html[data-theme] body.admin-page > main > form[action="/admin/settings"],
+  html[data-theme] body.admin-page > main > form[action="/admin/theme"],
+  html[data-theme] body.admin-page > main > form[action="/admin/vouchers"],
+  html[data-theme] body.admin-page > main > form[action="/admin/banner"],
+  html[data-theme] body.admin-page > main > form[action="/admin/change-password"] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .45rem;
+    padding: .9rem;
+  }
+
+  html[data-theme] body.admin-page > main > form[action="/admin/settings"] > h2,
+  html[data-theme] body.admin-page > main > form[action="/admin/settings"] > p,
+  html[data-theme] body.admin-page > main > form[action="/admin/settings"] > button,
+  html[data-theme] body.admin-page > main > form[action="/admin/theme"] > h2,
+  html[data-theme] body.admin-page > main > form[action="/admin/theme"] > p,
+  html[data-theme] body.admin-page > main > form[action="/admin/theme"] > button,
+  html[data-theme] body.admin-page > main > form[action="/admin/vouchers"] > h2,
+  html[data-theme] body.admin-page > main > form[action="/admin/vouchers"] > p,
+  html[data-theme] body.admin-page > main > form[action="/admin/vouchers"] > button,
+  html[data-theme] body.admin-page > main > form[action="/admin/banner"] > h2,
+  html[data-theme] body.admin-page > main > form[action="/admin/banner"] > p,
+  html[data-theme] body.admin-page > main > form[action="/admin/banner"] > img,
+  html[data-theme] body.admin-page > main > form[action="/admin/banner"] > button,
+  html[data-theme] body.admin-page > main > form[action="/admin/change-password"] > h2,
+  html[data-theme] body.admin-page > main > form[action="/admin/change-password"] > p,
+  html[data-theme] body.admin-page > main > form[action="/admin/change-password"] > button,
+  html[data-theme] body.admin-page > main > form[action="/admin/settings"] > label,
+  html[data-theme] body.admin-page > main > form[action="/admin/theme"] > label,
+  html[data-theme] body.admin-page > main > form[action="/admin/vouchers"] > label,
+  html[data-theme] body.admin-page > main > form[action="/admin/banner"] > label,
+  html[data-theme] body.admin-page > main > form[action="/admin/change-password"] > label,
+  html[data-theme] body.admin-page > main > form[action="/admin/settings"] > input:not([type="hidden"]),
+  html[data-theme] body.admin-page > main > form[action="/admin/theme"] > select,
+  html[data-theme] body.admin-page > main > form[action="/admin/vouchers"] > input:not([type="hidden"]),
+  html[data-theme] body.admin-page > main > form[action="/admin/banner"] > input:not([type="hidden"]),
+  html[data-theme] body.admin-page > main > form[action="/admin/change-password"] > input:not([type="hidden"]) {
+    grid-column: 1 / -1;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  html[data-theme] body.admin-page > main > form[action="/admin/settings"] > input:not([type="hidden"]),
+  html[data-theme] body.admin-page > main > form[action="/admin/theme"] > select,
+  html[data-theme] body.admin-page > main > form[action="/admin/vouchers"] > input:not([type="hidden"]),
+  html[data-theme] body.admin-page > main > form[action="/admin/banner"] > input:not([type="hidden"]),
+  html[data-theme] body.admin-page > main > form[action="/admin/change-password"] > input:not([type="hidden"]) {
+    grid-column: 1 / -1;
+  }
+
+  html[data-theme] body.admin-page > main > p.notice {
+    margin: 0 0 1rem;
+  }
+
+  html[data-theme] body.admin-page .admin-session {
+    align-items: flex-start;
+    flex-direction: column;
+    margin-bottom: 1rem;
+  }
+
+  html[data-theme] body.portal-page .shell {
+    gap: 1rem;
+    padding: .9rem;
+    border-radius: 1.1rem;
+  }
+
+  html[data-theme] body.portal-page .rates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  html[data-theme] body.portal-page .section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: .35rem;
+  }
+
+  html[data-theme] body.portal-page .section-heading p {
+    max-width: none;
+    text-align: left;
+  }
+
+  html[data-theme] body.dashboard-page {
+    padding: .5rem;
+  }
+
+  html[data-theme] body.dashboard-page > main {
+    gap: .75rem;
+    padding: .9rem;
+    border-radius: 1rem;
+  }
+
+  html[data-theme] body.dashboard-page .speed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 380px) {
+  html[data-theme] body.portal-page .rates {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-theme] body.portal-page .rate {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+  }
+
+  html[data-theme] body.portal-page .rate strong {
+    margin: 0;
+  }
+}

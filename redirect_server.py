@@ -1,8 +1,15 @@
+import ipaddress
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, urlsplit
 
 
-PORTAL_URL = "http://10.0.0.1:2080"
+def portal_ip():
+    value = os.environ.get("PISOWIFI_LAN_IP", "10.0.0.1")
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError as exc:
+        raise ValueError("PISOWIFI_LAN_IP must be an IP address") from exc
 
 
 class PortalRedirectHandler(BaseHTTPRequestHandler):
@@ -10,7 +17,9 @@ class PortalRedirectHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if not path.startswith("/") or path.startswith("//"):
             path = "/"
-        location = PORTAL_URL + quote(path, safe="/%:@!$&'()*+,;=-._~")
+        location = "http://{}:2080".format(portal_ip()) + quote(
+            path, safe="/%:@!$&'()*+,;=-._~"
+        )
         self.send_response(302)
         self.send_header("Location", location)
         self.send_header("Content-Length", "0")
@@ -24,7 +33,7 @@ class PortalRedirectHandler(BaseHTTPRequestHandler):
 
 
 def main():
-    server = ThreadingHTTPServer(("10.0.0.1", 80), PortalRedirectHandler)
+    server = ThreadingHTTPServer((portal_ip(), 80), PortalRedirectHandler)
     server.serve_forever()
 
 

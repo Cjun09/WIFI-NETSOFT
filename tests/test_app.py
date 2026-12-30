@@ -11,6 +11,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app import _expire_sessions, create_app, decode_fas_payload
+import bandwidth_helper
+from bandwidth_helper import _parse_rates, update_opennds_config
 
 
 class PortalTests(unittest.TestCase):
@@ -38,10 +40,27 @@ class PortalTests(unittest.TestCase):
             }
         )
         self.client = self.app.test_client()
+        self.login_admin(self.client)
 
     def tearDown(self):
         self.ndsctl_patch.stop()
         self.temp_dir.cleanup()
+
+    def login_admin(
+        self,
+        client,
+        username="admin",
+        password="test-admin-password",
+    ):
+        page = client.get("/admin/login")
+        self.assertEqual(page.status_code, 200)
+        csrf = re.search(rb'name="csrf" value="([^"]+)"', page.data).group(1).decode()
+        response = client.post(
+            "/admin/login",
+            data={"csrf": csrf, "username": username, "password": password},
+        )
+        self.assertEqual(response.status_code, 302)
+        return response
 
     @staticmethod
     def fas_query(
@@ -64,6 +83,8 @@ class PortalTests(unittest.TestCase):
         self.assertIn(b"2 hours", response.data)
         self.assertIn(b"5 hours", response.data)
         self.assertIn(b'href="/admin"', response.data)
+        self.assertIn(b'id="voucher-form"', response.data)
+        self.assertIn(b'id="connect-now"', response.data)
         if self.app.config["COIN_READER_ENABLED"]:
             self.assertIn(b'id="insert-coin"', response.data)
             self.assertIn(b'id="connect-now"', response.data)
@@ -78,16 +99,25 @@ class PortalTests(unittest.TestCase):
         self.assertIsNotNone(match)
         return match.group(1).decode()
 
-    def credit_payment(self, payment_id, denomination="1"):
-        admin = self.client.get(
-            "/admin",
-            headers={"Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="},
+    def generate_vouchers(self, minutes=30, quantity=1):
+        admin = self.client.get("/admin")
+        csrf = re.search(rb'name="csrf" value="([^"]+)"', admin.data).group(1).decode()
+        response = self.client.post(
+            "/admin/vouchers",
+            data={"csrf": csrf, "minutes": str(minutes), "quantity": str(quantity)},
         )
+        self.assertEqual(response.status_code, 200)
+        codes = re.findall(
+            rb'<code class="voucher-code">([0-9]{6})</code>', response.data
+        )
+        return [code.decode() for code in codes], response
+
+    def credit_payment(self, payment_id, denomination="1"):
+        admin = self.client.get("/admin")
         csrf = re.search(rb'name="csrf" value="([^"]+)"', admin.data).group(1).decode()
         response = self.client.post(
             "/admin/test-coin",
             data={"csrf": csrf, "denomination": denomination},
-            headers={"Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="},
         )
         self.assertEqual(response.status_code, 302)
         return self.client.get(f"/api/payment/{payment_id}").get_json()
@@ -96,6 +126,383 @@ class PortalTests(unittest.TestCase):
         fields = decode_fas_payload(self.fas_query())
         self.assertEqual(fields["clientmac"], "02:00:00:00:00:20")
         self.assertEqual(fields["gatewayaddress"], "10.42.0.1")
+
+    def test_opennds_config_updates_per_client_limits_only(self):
+        config = (
+            "config opennds\n"
+            "    option uploadrate '100'\n"
+            "config other\n"
+            "    option uploadrate '200'\n"
+        )
+        updated = update_opennds_config(config, 512, 1024)
+        self.assertIn("option uploadrate '512'", updated)
+        self.assertIn("option downloadrate '1024'", updated)
+        self.assertIn("config other\n    option uploadrate '200'", updated)
+        self.assertEqual(_parse_rates(["512", "1024"]), (512, 1024))
+        with self.assertRaises(ValueError):
+            _parse_rates(["1", "1024"])
+
+    def test_bandwidth_helper_restores_config_when_opennds_restart_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "opennds"
+            original = "config opennds\n    option gatewayinterface 'lan0'\n"
+            config_path.write_text(original, encoding="utf-8")
+            start_count = [0]
+            clock = [0.0]
+
+            def run_opennds_command(command, **kwargs):
+                if command == ["systemctl", "stop", "opennds.service"]:
+                    return SimpleNamespace(returncode=0, stderr="")
+                if command == [
+                    "systemctl",
+                    "is-active",
+                    "--quiet",
+                    "opennds.service",
+                ]:
+                    return SimpleNamespace(returncode=3, stderr="")
+                if command == ["systemctl", "start", "opennds.service"]:
+                    start_count[0] += 1
+                    return SimpleNamespace(
+                        returncode=1 if start_count[0] == 1 else 0,
+                        stderr="start failed" if start_count[0] == 1 else "",
+                    )
+                if command == ["/usr/bin/ndsctl", "status"]:
+                    return SimpleNamespace(
+                        returncode=1 if start_count[0] == 1 else 0,
+                        stderr="not ready" if start_count[0] == 1 else "",
+                    )
+                raise AssertionError("Unexpected command: {}".format(command))
+
+            with patch.object(bandwidth_helper, "CONFIG_PATH", str(config_path)):
+                with patch(
+                    "bandwidth_helper.subprocess.run",
+                    side_effect=run_opennds_command,
+                ), patch.object(
+                    bandwidth_helper,
+                    "time",
+                    SimpleNamespace(
+                        monotonic=lambda: clock[0],
+                        sleep=lambda seconds: clock.__setitem__(
+                            0, clock[0] + seconds
+                        ),
+                    ),
+                ):
+                    result = bandwidth_helper.main(["768", "2048"])
+            self.assertEqual(result, 1)
+            self.assertEqual(config_path.read_text(encoding="utf-8"), original)
+
+    def test_bandwidth_helper_removes_stale_opennds_socket(self):
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = Path(directory) / "ndsctl.sock"
+            socket_path.touch()
+            status_count = [0]
+
+            def run_opennds_command(command, **kwargs):
+                if command == ["systemctl", "stop", "opennds.service"]:
+                    return SimpleNamespace(returncode=0, stderr="")
+                if command == [
+                    "systemctl",
+                    "is-active",
+                    "--quiet",
+                    "opennds.service",
+                ]:
+                    return SimpleNamespace(returncode=3, stderr="")
+                if command == ["/usr/bin/ndsctl", "status"]:
+                    status_count[0] += 1
+                    return SimpleNamespace(
+                        returncode=1 if status_count[0] == 1 else 0,
+                        stderr="connection refused" if status_count[0] == 1 else "",
+                    )
+                if command == ["systemctl", "start", "opennds.service"]:
+                    return SimpleNamespace(returncode=0, stderr="")
+                raise AssertionError("Unexpected command: {}".format(command))
+
+            with patch.object(
+                bandwidth_helper, "OPENNDS_SOCKET_PATH", str(socket_path)
+            ), patch(
+                "bandwidth_helper.subprocess.run",
+                side_effect=run_opennds_command,
+            ):
+                bandwidth_helper._restart_opennds()
+
+            self.assertFalse(socket_path.exists())
+
+    def test_admin_hardware_notice_tracks_coin_reader_setting(self):
+        disabled = self.client.get("/admin")
+        self.assertIn(b"Physical coin GPIO is not enabled yet", disabled.data)
+
+        self.app.config["COIN_READER_ENABLED"] = True
+        enabled = self.client.get("/admin")
+        self.assertIn(b"Physical coin GPIO is configured as enabled", enabled.data)
+        self.assertNotIn(b"Physical coin GPIO is not enabled yet", enabled.data)
+
+    def test_admin_theme_selection_applies_globally(self):
+        admin = self.client.get("/admin")
+        self.assertIn(b'data-theme="black"', admin.data)
+        csrf = re.search(rb'name="csrf" value="([^"]+)"', admin.data).group(1).decode()
+
+        invalid = self.client.post(
+            "/admin/theme",
+            data={"csrf": csrf, "theme": "rainbow"},
+        )
+        self.assertEqual(invalid.status_code, 400)
+
+        for theme in ("white", "rgb", "black"):
+            updated = self.client.post(
+                "/admin/theme",
+                data={"csrf": csrf, "theme": theme},
+            )
+            self.assertEqual(updated.status_code, 302)
+            admin = self.client.get("/admin")
+            self.assertIn(
+                'data-theme="{}"'.format(theme).encode(),
+                admin.data,
+            )
+
+        updated = self.client.post(
+            "/admin/theme",
+            data={"csrf": csrf, "theme": "white"},
+        )
+        self.assertEqual(updated.status_code, 302)
+        anonymous = self.app.test_client()
+        login_page = anonymous.get("/admin/login")
+        self.assertIn(b'data-theme="white"', login_page.data)
+
+        portal = self.client.get("/", query_string={"fas": self.fas_query()})
+        self.assertIn(b'data-theme="white"', portal.data)
+        self.assertIn(b'href="/static/theme.css"', portal.data)
+        csrf_match = re.search(rb'const csrf = "([^"]+)"', portal.data)
+        payment_id = re.search(rb'const paymentId = "([^"]+)"', portal.data)
+        self.assertIsNotNone(csrf_match)
+        self.assertIsNotNone(payment_id)
+        payment_csrf = csrf_match.group(1).decode()
+        payment_id = payment_id.group(1).decode()
+
+        codes, voucher_page = self.generate_vouchers()
+        self.assertIn(b'data-theme="white"', voucher_page.data)
+        redeemed = self.client.post(
+            f"/api/payment/{payment_id}/voucher",
+            data={"csrf": payment_csrf, "code": codes[0]},
+        )
+        self.assertEqual(redeemed.status_code, 200)
+        connected = self.client.post(
+            f"/api/payment/{payment_id}/connect",
+            headers={"X-CSRF-Token": payment_csrf},
+        )
+        self.assertEqual(connected.status_code, 200)
+        dashboard = self.client.get(f"/client/{payment_id}")
+        self.assertIn(b'data-theme="white"', dashboard.data)
+
+        theme_css = self.client.get("/static/theme.css")
+        self.assertEqual(theme_css.status_code, 200)
+        self.assertIn(b'html[data-theme="rgb"]', theme_css.data)
+        theme_css.close()
+
+    def test_admin_generates_six_digit_vouchers_and_stores_only_digests(self):
+        admin = self.client.get("/admin")
+        self.assertIn(b"Voucher generator", admin.data)
+        with patch("app.secrets.randbelow", side_effect=[7, 7, 8]):
+            codes, response = self.generate_vouchers(minutes=30, quantity=2)
+
+        self.assertEqual(codes, ["000007", "000008"])
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        db = sqlite3.connect(self.app.config["DATABASE"])
+        try:
+            columns = {row[1] for row in db.execute("PRAGMA table_info(vouchers)")}
+            digests = [row[0] for row in db.execute("SELECT code_hash FROM vouchers")]
+        finally:
+            db.close()
+        self.assertNotIn("code", columns)
+        self.assertEqual(len(digests), 2)
+        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in digests))
+
+    def test_voucher_duration_accepts_up_to_ninety_days(self):
+        admin = self.client.get("/admin")
+        self.assertIn(b'max="129600"', admin.data)
+        csrf = re.search(rb'name="csrf" value="([^"]+)"', admin.data).group(1).decode()
+
+        codes, _ = self.generate_vouchers(minutes=129600)
+        self.assertEqual(len(codes), 1)
+        db = sqlite3.connect(self.app.config["DATABASE"])
+        try:
+            credit_seconds = db.execute(
+                "SELECT credit_seconds FROM vouchers"
+            ).fetchone()[0]
+        finally:
+            db.close()
+        self.assertEqual(credit_seconds, 90 * 24 * 60 * 60)
+
+        over_limit = self.client.post(
+            "/admin/vouchers",
+            data={"csrf": csrf, "minutes": "129601", "quantity": "1"},
+        )
+        self.assertEqual(over_limit.status_code, 400)
+        self.assertIn(b"90 days (129600 minutes)", over_limit.data)
+
+    def test_vouchers_add_time_to_waiting_credited_and_paused_sessions(self):
+        payment_id = self.start_payment()
+        codes, _ = self.generate_vouchers(minutes=10, quantity=3)
+        self.assertEqual(len(codes), 3)
+
+        missing_csrf = self.client.post(
+            f"/api/payment/{payment_id}/voucher",
+            data={"code": codes[0]},
+        )
+        self.assertEqual(missing_csrf.status_code, 400)
+        waiting_redeem = self.client.post(
+            f"/api/payment/{payment_id}/voucher",
+            data={"csrf": self.payment_csrf, "code": codes[0]},
+        )
+        self.assertEqual(waiting_redeem.status_code, 200)
+        self.assertEqual(waiting_redeem.get_json()["added_seconds"], 600)
+        self.assertEqual(waiting_redeem.get_json()["credit_seconds"], 600)
+        self.assertEqual(waiting_redeem.get_json()["status"], "waiting")
+
+        connected = self.client.post(
+            f"/api/payment/{payment_id}/connect",
+            headers={"X-CSRF-Token": self.payment_csrf},
+        )
+        self.assertEqual(connected.status_code, 200)
+        self.assertEqual(connected.get_json()["remaining_seconds"], 600)
+
+        dashboard = self.client.get(f"/client/{payment_id}")
+        self.assertIn(b"Six-digit voucher code", dashboard.data)
+        dashboard_csrf = re.search(
+            rb'const csrf = "([^"]+)"', dashboard.data
+        ).group(1).decode()
+        credited_redeem = self.client.post(
+            f"/api/payment/{payment_id}/voucher",
+            data={"csrf": dashboard_csrf, "code": codes[1]},
+        )
+        self.assertEqual(credited_redeem.status_code, 200)
+        self.assertGreaterEqual(credited_redeem.get_json()["remaining_seconds"], 1190)
+
+        paused = self.client.post(
+            f"/api/payment/{payment_id}/pause",
+            headers={"X-CSRF-Token": dashboard_csrf},
+        )
+        self.assertEqual(paused.status_code, 200)
+        paused_redeem = self.client.post(
+            f"/api/payment/{payment_id}/voucher",
+            data={"csrf": dashboard_csrf, "code": codes[2]},
+        )
+        self.assertEqual(paused_redeem.status_code, 200)
+        self.assertGreaterEqual(
+            paused_redeem.get_json()["remaining_seconds"],
+            paused.get_json()["remaining_seconds"] + 590,
+        )
+
+        status = self.client.get(f"/api/payment/{payment_id}").get_json()
+        self.assertEqual(status["status"], "paused")
+        self.assertEqual(status["credit_seconds"], 1800)
+        self.assertEqual(status["coin_count"], 0)
+        db = sqlite3.connect(self.app.config["DATABASE"])
+        try:
+            coin_credit_count = db.execute(
+                "SELECT COUNT(*) FROM coin_credits"
+            ).fetchone()[0]
+            redeemed_count = db.execute(
+                "SELECT COUNT(*) FROM vouchers WHERE redeemed_at IS NOT NULL"
+            ).fetchone()[0]
+        finally:
+            db.close()
+        self.assertEqual(coin_credit_count, 0)
+        self.assertEqual(redeemed_count, 3)
+
+    def test_redeemed_voucher_cannot_be_reused_and_attempts_are_limited(self):
+        payment_id = self.start_payment()
+        codes, _ = self.generate_vouchers()
+        valid = self.client.post(
+            f"/api/payment/{payment_id}/voucher",
+            data={"csrf": self.payment_csrf, "code": codes[0]},
+        )
+        self.assertEqual(valid.status_code, 200)
+        reused = self.client.post(
+            f"/api/payment/{payment_id}/voucher",
+            data={"csrf": self.payment_csrf, "code": codes[0]},
+        )
+        self.assertEqual(reused.status_code, 400)
+        self.assertEqual(
+            reused.get_json()["error"],
+            "Voucher is invalid or has already been used.",
+        )
+
+        for _ in range(4):
+            invalid = self.client.post(
+                f"/api/payment/{payment_id}/voucher",
+                data={"csrf": self.payment_csrf, "code": "999999"},
+            )
+            self.assertEqual(invalid.status_code, 400)
+        limited = self.client.post(
+            f"/api/payment/{payment_id}/voucher",
+            data={"csrf": self.payment_csrf, "code": "999999"},
+        )
+        self.assertEqual(limited.status_code, 429)
+
+    def test_admin_panel_requires_password(self):
+        client = self.app.test_client()
+        response = client.get("/admin")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/admin/login?message=Please+sign+in+again.")
+        page = client.get(response.headers["Location"])
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'name="username"', page.data)
+        self.assertIn(b'name="password"', page.data)
+        csrf = re.search(rb'name="csrf" value="([^"]+)"', page.data).group(1).decode()
+        denied = client.post(
+            "/admin/login",
+            data={"csrf": csrf, "username": "admin", "password": "wrong-password"},
+        )
+        self.assertEqual(denied.status_code, 401)
+        self.assertEqual(client.get("/admin").status_code, 302)
+
+    def test_admin_session_expires_after_15_minutes(self):
+        client = self.app.test_client()
+        login_started_at = int(time.time())
+        self.login_admin(client)
+        login_finished_at = int(time.time())
+        with client.session_transaction() as admin_session:
+            expires_at = admin_session["admin_authenticated_until"]
+            self.assertGreaterEqual(expires_at - login_started_at, 900)
+            self.assertLessEqual(expires_at - login_finished_at, 900)
+
+        self.assertEqual(client.get("/admin").status_code, 200)
+        with client.session_transaction() as admin_session:
+            self.assertEqual(admin_session["admin_authenticated_until"], expires_at)
+
+        with client.session_transaction() as admin_session:
+            admin_session["admin_authenticated_until"] = int(time.time()) - 1
+        response = client.get("/admin")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/admin/login", response.headers["Location"])
+
+    def test_admin_logout_requires_sign_in_again(self):
+        client = self.app.test_client()
+        self.login_admin(client)
+        admin = client.get("/admin")
+        csrf = re.search(rb'name="csrf" value="([^"]+)"', admin.data).group(1).decode()
+        response = client.post("/admin/logout", data={"csrf": csrf})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("logged+out", response.headers["Location"])
+        self.assertEqual(client.get("/admin").status_code, 302)
+
+        login_page = client.get("/admin/login")
+        self.assertEqual(login_page.status_code, 200)
+        csrf = re.search(
+            rb'name="csrf" value="([^"]+)"', login_page.data
+        ).group(1).decode()
+        login_response = client.post(
+            "/admin/login",
+            data={
+                "csrf": csrf,
+                "username": "admin",
+                "password": "test-admin-password",
+            },
+        )
+        self.assertEqual(login_response.status_code, 302)
+        admin = client.get("/admin")
+        self.assertEqual(admin.status_code, 200)
+        self.assertIn(b"Admin signed out", admin.data)
 
     def test_existing_database_migrates_coin_count_column(self):
         database = Path(self.temp_dir.name) / "legacy.sqlite3"
@@ -132,7 +539,7 @@ class PortalTests(unittest.TestCase):
 
     def test_coin_credit_produces_opennds_auth_url(self):
         payment_id = self.start_payment()
-        admin = self.client.get("/admin", headers={"Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="})
+        admin = self.client.get("/admin")
         self.assertEqual(admin.status_code, 200)
         self.assertIn(b"Admin settings", admin.data)
         self.assertIn(b'src="/static/611qz-default-banner.jpg"', admin.data)
@@ -142,7 +549,6 @@ class PortalTests(unittest.TestCase):
         response = self.client.post(
             "/admin/test-coin",
             data={"csrf": csrf, "denomination": "1"},
-            headers={"Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="},
         )
         self.assertEqual(response.status_code, 302)
 
@@ -271,10 +677,7 @@ class PortalTests(unittest.TestCase):
         dashboard = self.client.get(f"/client/{payment_id}")
         self.assertEqual(dashboard.status_code, 200)
         self.client.get(f"/client/{payment_id}")
-        admin = self.client.get(
-            "/admin",
-            headers={"Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="},
-        )
+        admin = self.client.get("/admin")
         self.assertIn(b"Connected users", admin.data)
         self.assertIn(b"1 connection records in this cycle", admin.data)
         self.assertIn(b"02:00:00:00:00:20", admin.data)
@@ -610,12 +1013,11 @@ class PortalTests(unittest.TestCase):
 
     def test_selected_five_peso_test_coin_uses_configured_rate(self):
         payment_id = self.start_payment()
-        admin = self.client.get("/admin", headers={"Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="})
+        admin = self.client.get("/admin")
         csrf = re.search(rb'name="csrf" value="([^"]+)"', admin.data).group(1).decode()
         response = self.client.post(
             "/admin/test-coin",
             data={"csrf": csrf, "denomination": "5"},
-            headers={"Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="},
         )
         self.assertEqual(response.status_code, 302)
         status = self.client.get(f"/api/payment/{payment_id}").get_json()
@@ -665,6 +1067,27 @@ class PortalTests(unittest.TestCase):
             ["deauth", "auth", "deauth"],
         )
 
+    def test_coin_dialog_has_connect_button_and_total_credit_first(self):
+        self.app.config["COIN_READER_ENABLED"] = True
+        payment_id = self.start_payment()
+        portal = self.client.get(
+            "/",
+            query_string={"fas": self.fas_query()},
+        )
+        self.assertIn(b'id="dialog-connect-now"', portal.data)
+        self.assertLess(
+            portal.data.index(b"Total credit"),
+            portal.data.index(b"Credit received"),
+        )
+
+        self.credit_payment(payment_id)
+        dashboard = self.client.get(f"/client/{payment_id}")
+        self.assertIn(b'id="dialog-connect-now"', dashboard.data)
+        self.assertLess(
+            dashboard.data.index(b"Total credit"),
+            dashboard.data.index(b"Credit received"),
+        )
+
     def test_paused_session_reconnects_after_client_returns_to_ap(self):
         payment_id = self.start_payment()
         self.credit_payment(payment_id)
@@ -709,10 +1132,7 @@ class PortalTests(unittest.TestCase):
     def test_admin_can_upload_and_restore_portal_banner(self):
         payment_id = self.start_payment()
         self.credit_payment(payment_id)
-        admin_headers = {
-            "Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="
-        }
-        admin = self.client.get("/admin", headers=admin_headers)
+        admin = self.client.get("/admin")
         csrf = re.search(rb'name="csrf" value="([^"]+)"', admin.data).group(1).decode()
         image_data = (
             Path(__file__).parent.parent / "static" / "611qz-emblem.png"
@@ -724,7 +1144,6 @@ class PortalTests(unittest.TestCase):
                 "csrf": csrf,
                 "banner": (BytesIO(image_data), "custom.png"),
             },
-            headers=admin_headers,
             content_type="multipart/form-data",
         )
         self.assertEqual(uploaded.status_code, 302)
@@ -733,7 +1152,7 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(custom_banner.status_code, 200)
         self.assertEqual(custom_banner.data, image_data)
         custom_banner.close()
-        admin = self.client.get("/admin", headers=admin_headers)
+        admin = self.client.get("/admin")
         self.assertIn(b'class="brand-banner has-custom-banner"', admin.data)
         self.assertIn(b'src="/banner/custom-banner.png"', admin.data)
         dashboard = self.client.get(f"/client/{payment_id}")
@@ -747,7 +1166,6 @@ class PortalTests(unittest.TestCase):
         restored = self.client.post(
             "/admin/banner/reset",
             data={"csrf": csrf},
-            headers=admin_headers,
         )
         self.assertEqual(restored.status_code, 302)
         dashboard = self.client.get(f"/client/{payment_id}")
@@ -759,10 +1177,7 @@ class PortalTests(unittest.TestCase):
         self.assertIn(b'src="/static/611qz-default-banner.jpg"', client_page.data)
 
     def test_admin_banner_upload_rejects_non_image_data(self):
-        admin_headers = {
-            "Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="
-        }
-        admin = self.client.get("/admin", headers=admin_headers)
+        admin = self.client.get("/admin")
         csrf = re.search(rb'name="csrf" value="([^"]+)"', admin.data).group(1).decode()
         response = self.client.post(
             "/admin/banner",
@@ -770,11 +1185,10 @@ class PortalTests(unittest.TestCase):
                 "csrf": csrf,
                 "banner": (BytesIO(b"not a PNG"), "banner.png"),
             },
-            headers=admin_headers,
             content_type="multipart/form-data",
         )
         self.assertEqual(response.status_code, 400)
-        admin = self.client.get("/admin", headers=admin_headers)
+        admin = self.client.get("/admin")
         self.assertIn(b'src="/static/611qz-default-banner.jpg"', admin.data)
 
     def test_default_portal_banner_is_served(self):
@@ -793,6 +1207,8 @@ class PortalTests(unittest.TestCase):
         self.assertIn(b'id="insert-coin"', dashboard.data)
         self.assertIn(b"Insert coin now", dashboard.data)
         self.assertIn(b"Credit received", dashboard.data)
+        self.assertIn(b'class="dialog-credit-item received-credit"', dashboard.data)
+        self.assertIn(b" Close</button>", dashboard.data)
         self.assertIn(b'id="coin-dialog-received">Waiting for coin', dashboard.data)
         self.assertIn(b"Total credit", dashboard.data)
         self.assertIn(b'id="coin-dialog-total">0 minutes', dashboard.data)
@@ -884,13 +1300,14 @@ class PortalTests(unittest.TestCase):
         self.assertIn(b'id="insert-coin"', response.data)
         self.assertIn(b'id="connect-now"', response.data)
         self.assertIn(b"Insert coin now", response.data)
+        self.assertIn(b'class="dialog-credit-item received-credit"', response.data)
+        self.assertIn(b" Close</button>", response.data)
 
-    def test_customer_page_warns_when_no_payment_session_is_active(self):
+    def test_direct_gateway_visit_triggers_opennds_fas(self):
         self.app.config["COIN_READER_ENABLED"] = True
         response = self.client.get("/")
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"No payment session is active.", response.data)
-        self.assertNotIn(b"Coin reader active. Insert a coin", response.data)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "http://neverssl.com/")
 
     def test_client_speed_uses_opennds_counter_deltas(self):
         payment_id = self.start_payment()
@@ -915,7 +1332,7 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
 
     def test_rejects_out_of_range_admin_settings(self):
-        admin = self.client.get("/admin", headers={"Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="})
+        admin = self.client.get("/admin")
         csrf = re.search(rb'name="csrf" value="([^"]+)"', admin.data).group(1).decode()
         response = self.client.post(
             "/admin/settings",
@@ -926,12 +1343,11 @@ class PortalTests(unittest.TestCase):
                 "minutes_per_10": "300",
                 "payment_window_seconds": "180",
             },
-            headers={"Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="},
         )
         self.assertEqual(response.status_code, 400)
 
     def test_admin_can_save_rates_for_client_display(self):
-        admin = self.client.get("/admin", headers={"Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="})
+        admin = self.client.get("/admin")
         csrf = re.search(rb'name="csrf" value="([^"]+)"', admin.data).group(1).decode()
         response = self.client.post(
             "/admin/settings",
@@ -941,20 +1357,87 @@ class PortalTests(unittest.TestCase):
                 "minutes_per_5": "150",
                 "minutes_per_10": "360",
                 "payment_window_seconds": "180",
+                "upload_rate_kbps": "768",
+                "download_rate_kbps": "2048",
             },
-            headers={"Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="},
         )
         self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            self.ndsctl_run.call_args[0][0],
+            ["/usr/local/bin/pisowifi-set-bandwidth", "768", "2048"],
+        )
         client_page = self.client.get("/", query_string={"fas": self.fas_query()})
         self.assertIn(b"15 minutes", client_page.data)
         self.assertIn(b"2 hr 30 min", client_page.data)
         self.assertIn(b"6 hours", client_page.data)
 
+    def test_admin_credit_totals_and_event_log(self):
+        payment_id = self.start_payment()
+        for denomination in ("1", "5", "10"):
+            self.credit_payment(payment_id, denomination)
+
+        connected = self.client.post(
+            f"/api/payment/{payment_id}/connect",
+            headers={"X-CSRF-Token": self.payment_csrf},
+        )
+        self.assertEqual(connected.status_code, 200)
+        self.assertEqual(self.client.get(f"/client/{payment_id}").status_code, 200)
+
+        admin = self.client.get("/admin")
+        self.assertIn(b"PHP 16", admin.data)
+        self.assertIn(b"Credits received", admin.data)
+        self.assertIn(b"Machine event log", admin.data)
+        self.assertIn(b"Credit received: PHP 1", admin.data)
+        self.assertIn(b"Client connected to paid Wi-Fi session", admin.data)
+        self.assertIn(b"Admin signed in", admin.data)
+
+    def test_admin_event_log_can_page_through_all_saved_entries(self):
+        database = self.app.config["DATABASE"]
+        db = sqlite3.connect(database)
+        try:
+            db.executemany(
+                """INSERT INTO machine_events
+                   (occurred_at, event_type, message) VALUES (?, ?, ?)""",
+                [(int(time.time()), "test_event", "Log sample {}".format(i)) for i in range(101)],
+            )
+            db.commit()
+        finally:
+            db.close()
+
+        newest = self.client.get("/admin")
+        self.assertIn(b"of 102", newest.data)
+        self.assertIn(b"Log sample 100", newest.data)
+        self.assertNotIn(b"Log sample 0", newest.data)
+        self.assertIn(b"Older events", newest.data)
+
+        older = self.client.get("/admin?events_page=2")
+        self.assertIn(b"Log sample 0", older.data)
+        self.assertNotIn(b"Log sample 100", older.data)
+
+    def test_bandwidth_apply_failure_does_not_save_settings(self):
+        admin = self.client.get("/admin")
+        csrf = re.search(rb'name="csrf" value="([^"]+)"', admin.data).group(1).decode()
+        self.ndsctl_run.return_value.returncode = 1
+        self.ndsctl_run.return_value.stderr = "OpenNDS restart failed"
+        response = self.client.post(
+            "/admin/settings",
+            data={
+                "csrf": csrf,
+                "minutes_per_1": "12",
+                "minutes_per_5": "120",
+                "minutes_per_10": "300",
+                "payment_window_seconds": "180",
+                "upload_rate_kbps": "768",
+                "download_rate_kbps": "2048",
+            },
+        )
+        self.assertEqual(response.status_code, 503)
+        self.assertIn(b"512", self.client.get("/admin").data)
+
     def test_admin_allows_configured_ap_network(self):
         self.app.config["ADMIN_CIDRS"] = "127.0.0.1/32,10.0.0.0/24"
         response = self.client.get(
             "/admin",
-            headers={"Authorization": "Basic YWRtaW46dGVzdC1hZG1pbi1wYXNzd29yZA=="},
             environ_base={"REMOTE_ADDR": "10.0.0.25"},
         )
         self.assertEqual(response.status_code, 200)
@@ -972,10 +1455,9 @@ class PortalTests(unittest.TestCase):
             }
         )
         client = app.test_client()
-        default_auth = "Basic " + base64.b64encode(b"611qz:611qz").decode()
-        headers = {"Authorization": default_auth}
+        self.login_admin(client, "611qz", "611qz")
 
-        page = client.get("/admin", headers=headers)
+        page = client.get("/admin")
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"Change default password", page.data)
         self.assertNotIn(b"Coin rates", page.data)
@@ -984,7 +1466,6 @@ class PortalTests(unittest.TestCase):
         blocked_settings = client.post(
             "/admin/settings",
             data={"csrf": csrf},
-            headers=headers,
         )
         self.assertEqual(blocked_settings.status_code, 403)
 
@@ -995,15 +1476,24 @@ class PortalTests(unittest.TestCase):
                 "new_password": "new-password-12345",
                 "confirm_password": "new-password-12345",
             },
-            headers=headers,
         )
         self.assertEqual(changed.status_code, 302)
-        self.assertEqual(client.get("/admin", headers=headers).status_code, 401)
+        self.assertEqual(client.get("/admin").status_code, 302)
 
-        new_auth = "Basic " + base64.b64encode(
-            b"611qz:new-password-12345"
-        ).decode()
-        page = client.get("/admin", headers={"Authorization": new_auth})
+        login_page = client.get("/admin/login")
+        csrf = re.search(
+            rb'name="csrf" value="([^"]+)"', login_page.data
+        ).group(1).decode()
+        login = client.post(
+            "/admin/login",
+            data={
+                "csrf": csrf,
+                "username": "611qz",
+                "password": "new-password-12345",
+            },
+        )
+        self.assertEqual(login.status_code, 302)
+        page = client.get("/admin")
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"Coin rates", page.data)
         self.assertNotIn(b"Change default password", page.data)

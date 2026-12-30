@@ -13,11 +13,13 @@ import tempfile
 import threading
 import time
 from contextlib import closing, contextmanager
+from datetime import datetime, timedelta
 from urllib.parse import quote, urlencode, urlsplit
 
 from flask import (
     Flask,
     abort,
+    has_request_context,
     jsonify,
     make_response,
     redirect,
@@ -42,6 +44,7 @@ COIN_RATE_SETTINGS = {
 COIN_WINDOW_SECONDS = 30
 COIN_REARM_SECONDS = 10
 COIN_SLOT_COOLDOWN_SECONDS = 1
+ADMIN_SESSION_TIMEOUT_SECONDS = 15 * 60
 MAX_BANNER_UPLOAD_BYTES = 5 * 1024 * 1024
 MAX_CONNECTION_HISTORY = 300
 BANNER_UPLOAD_FILENAMES = {
@@ -54,8 +57,19 @@ DEFAULTS = {
     "minutes_per_5": "120",
     "minutes_per_10": "300",
     "payment_window_seconds": "180",
+    "upload_rate_kbps": "512",
+    "download_rate_kbps": "1024",
     "banner_filename": "",
+    "color_theme": "black",
 }
+MAX_ADMIN_EVENT_ROWS = 100
+MIN_CLIENT_RATE_KBPS = 64
+MAX_CLIENT_RATE_KBPS = 100000
+MAX_VOUCHER_BATCH_SIZE = 50
+MAX_VOUCHER_MINUTES = 90 * 24 * 60
+MAX_VOUCHER_ATTEMPTS = 5
+VOUCHER_ATTEMPT_WINDOW_SECONDS = 10 * 60
+COLOR_THEMES = frozenset({"black", "white", "rgb"})
 
 
 class OpenNDSControlError(RuntimeError):
@@ -179,6 +193,18 @@ def _expire_sessions(database, run_ndsctl, now):
                     "UPDATE payments SET status='expired', coin_armed_until=0 WHERE id=?",
                     (payment["id"],),
                 )
+                db.execute(
+                    """INSERT INTO machine_events
+                       (occurred_at, event_type, message, client_mac)
+                       VALUES (?, 'session_expired', 'Paid session expired', ?)""",
+                    (now, payment["client_mac"]),
+                )
+                db.execute(
+                    """INSERT INTO machine_events
+                       (occurred_at, event_type, message, client_mac)
+                       VALUES (?, 'session_expired', 'Paid session expired', ?)""",
+                    (now, payment["client_mac"]),
+                )
                 continue
             try:
                 run_ndsctl("deauth", payment["client_mac"])
@@ -205,6 +231,9 @@ def create_app(config=None):
         ALLOW_TEST_COINS=os.environ.get("PISOWIFI_ALLOW_TEST_COINS", "0") == "1",
         COIN_READER_ENABLED=os.environ.get("PISOWIFI_COIN_READER_ENABLED", "0") == "1",
         NDSCTL=os.environ.get("PISOWIFI_NDSCTL", "/usr/local/bin/pisowifi-deauth"),
+        BANDWIDTH_HELPER=os.environ.get(
+            "PISOWIFI_BANDWIDTH_HELPER", "/usr/local/bin/pisowifi-set-bandwidth"
+        ),
         PORT=int(os.environ.get("PISOWIFI_PORT", "2080")),
         BANNER_UPLOAD_DIR=os.environ.get("PISOWIFI_BANNER_UPLOAD_DIR"),
         MAX_CONTENT_LENGTH=MAX_BANNER_UPLOAD_BYTES + 64 * 1024,
@@ -267,10 +296,44 @@ def create_app(config=None):
                     client_ip TEXT NOT NULL,
                     connected_at INTEGER NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS coin_credits (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    payment_id TEXT NOT NULL,
+                    denomination INTEGER NOT NULL,
+                    credited_at INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS machine_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    occurred_at INTEGER NOT NULL,
+                    event_type TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    source_ip TEXT NOT NULL DEFAULT '',
+                    client_mac TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE IF NOT EXISTS vouchers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code_hash TEXT NOT NULL UNIQUE,
+                    credit_seconds INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    redeemed_at INTEGER,
+                    redeemed_payment_id TEXT NOT NULL DEFAULT '',
+                    redeemed_client_mac TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE IF NOT EXISTS voucher_attempts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    source_ip TEXT NOT NULL,
+                    attempted_at INTEGER NOT NULL
+                );
                 CREATE INDEX IF NOT EXISTS connection_history_recent
                     ON connection_history(id DESC);
                 CREATE INDEX IF NOT EXISTS payments_active
                     ON payments(status, lease_until, created_at);
+                CREATE INDEX IF NOT EXISTS coin_credits_recent
+                    ON coin_credits(credited_at);
+                CREATE INDEX IF NOT EXISTS machine_events_recent
+                    ON machine_events(id DESC);
+                CREATE INDEX IF NOT EXISTS voucher_attempts_recent
+                    ON voucher_attempts(source_ip, attempted_at);
                 """
             )
             payment_columns = {row["name"] for row in db.execute("PRAGMA table_info(payments)")}
@@ -324,6 +387,58 @@ def create_app(config=None):
         with connect() as db:
             row = db.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         return row["value"]
+
+    @app.context_processor
+    def inject_color_theme():
+        theme = setting("color_theme")
+        if theme not in COLOR_THEMES:
+            LOG.error("Invalid stored color theme: %s", theme)
+            theme = "black"
+        return {"color_theme": theme}
+
+    def voucher_digest(code):
+        secret_key = app.config["SECRET_KEY"]
+        if isinstance(secret_key, str):
+            secret_key = secret_key.encode("utf-8")
+        return hmac.new(
+            secret_key,
+            b"pisowifi-voucher:" + code.encode("ascii"),
+            hashlib.sha256,
+        ).hexdigest()
+
+    def write_event(db, event_type, message, client_mac=""):
+        source_ip = (request.remote_addr or "") if has_request_context() else ""
+        db.execute(
+            """INSERT INTO machine_events
+               (occurred_at, event_type, message, source_ip, client_mac)
+               VALUES (?, ?, ?, ?, ?)""",
+            (int(time.time()), event_type, message, source_ip, client_mac or ""),
+        )
+
+    def record_event(event_type, message, client_mac=""):
+        with connect() as db:
+            write_event(db, event_type, message, client_mac)
+
+    def apply_client_rates(upload_rate_kbps, download_rate_kbps):
+        helper = app.config["BANDWIDTH_HELPER"]
+        try:
+            completed = subprocess.run(
+                [helper, str(upload_rate_kbps), str(download_rate_kbps)],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            LOG.error("Unable to apply per-client bandwidth limits: %s", exc)
+            raise RuntimeError("Unable to apply per-client bandwidth limits") from exc
+        if completed.returncode != 0:
+            LOG.error(
+                "Unable to apply per-client bandwidth limits (exit %s): %s",
+                completed.returncode,
+                completed.stderr.strip(),
+            )
+            raise RuntimeError("Unable to apply per-client bandwidth limits")
 
     @app.context_processor
     def inject_banner():
@@ -443,6 +558,17 @@ def create_app(config=None):
                     and payment["remaining_seconds"] > 0
                 )
             ),
+            can_redeem_voucher=(
+                (
+                    payment["status"] == "waiting"
+                    and (payment["lease_until"] > now or payment["credit_seconds"] > 0)
+                )
+                or (payment["status"] == "credited" and payment["expires_at"] > now)
+                or (
+                    payment["status"] == "paused"
+                    and payment["remaining_seconds"] > 0
+                )
+            ),
             origin=payment["origin"] or _gateway_url(payment["gateway"]) + "/",
         )
 
@@ -516,6 +642,12 @@ def create_app(config=None):
                             now,
                         ),
                     )
+                    write_event(
+                        db,
+                        "payment_started",
+                        "Client opened a payment session",
+                        fields["client_mac"],
+                    )
                     return payment_id, True
             time.sleep(wait_seconds)
 
@@ -525,6 +657,7 @@ def create_app(config=None):
         if rate_setting is None:
             raise ValueError("Unsupported coin denomination")
         credit_seconds = int(setting(rate_setting)) * 60
+        denomination_value = int(denomination)
         armed_filter = "AND coin_armed_until > ?" if require_armed else ""
         parameters = (now, now, now) if require_armed else (now, now)
         with connect() as db:
@@ -553,6 +686,17 @@ def create_app(config=None):
                         payment["id"],
                     ),
                 )
+                db.execute(
+                    """INSERT INTO coin_credits(payment_id, denomination, credited_at)
+                       VALUES (?, ?, ?)""",
+                    (payment["id"], denomination_value, now),
+                )
+                write_event(
+                    db,
+                    "credit_received",
+                    "Credit received: PHP {}".format(denomination_value),
+                    payment["client_mac"],
+                )
                 return True
             if payment["status"] == "waiting" and require_armed:
                 db.execute(
@@ -560,6 +704,17 @@ def create_app(config=None):
                        coin_count=coin_count + 1, coin_armed_until=?,
                        lease_until=MAX(lease_until, ?) WHERE id=?""",
                     (credit_seconds, next_coin_until, next_coin_until, payment["id"]),
+                )
+                db.execute(
+                    """INSERT INTO coin_credits(payment_id, denomination, credited_at)
+                       VALUES (?, ?, ?)""",
+                    (payment["id"], denomination_value, now),
+                )
+                write_event(
+                    db,
+                    "credit_received",
+                    "Credit received: PHP {}".format(denomination_value),
+                    payment["client_mac"],
                 )
                 return True
             expires_at = max(now, payment["expires_at"]) + credit_seconds
@@ -574,6 +729,17 @@ def create_app(config=None):
                     next_coin_until,
                     payment["id"],
                 ),
+            )
+            db.execute(
+                """INSERT INTO coin_credits(payment_id, denomination, credited_at)
+                   VALUES (?, ?, ?)""",
+                (payment["id"], denomination_value, now),
+            )
+            write_event(
+                db,
+                "credit_received",
+                "Credit received: PHP {}".format(denomination_value),
+                payment["client_mac"],
             )
         return True
 
@@ -602,14 +768,8 @@ def create_app(config=None):
                 ).fetchone()
             if payment:
                 return render_client_dashboard(payment)
-            return render_template(
-                "client.html",
-                payment_id=None,
-                coin_rates=coin_rates(),
-                no_session=True,
-                coin_reader_enabled=app.config["COIN_READER_ENABLED"],
-                csrf=csrf_token(),
-            )
+            # Let OpenNDS provide the client-specific FAS data for a new session.
+            return redirect("http://neverssl.com/")
         try:
             fields = _validate_fas_fields(decode_fas_payload(encoded))
         except ValueError as exc:
@@ -684,6 +844,116 @@ def create_app(config=None):
                 except OpenNDSControlError:
                     return jsonify(error="Unable to read client traffic counters"), 503
         return jsonify(result)
+
+    @app.post("/api/payment/<payment_id>/voucher")
+    def redeem_voucher(payment_id):
+        csrf_error = check_csrf(as_json=True)
+        if csrf_error is not None:
+            return csrf_error
+
+        code = request.form.get("code", "")
+        now = int(time.time())
+        source_ip = request.remote_addr or ""
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            payment = db.execute(
+                "SELECT * FROM payments WHERE id = ?", (payment_id,)
+            ).fetchone()
+            if not payment:
+                return jsonify(error="Payment session not found", code="payment_not_found"), 404
+
+            is_active = (
+                payment["status"] == "waiting"
+                and (payment["lease_until"] > now or payment["credit_seconds"] > 0)
+            ) or (
+                payment["status"] == "credited" and payment["expires_at"] > now
+            ) or (
+                payment["status"] == "paused" and payment["remaining_seconds"] > 0
+            )
+            if not is_active:
+                return jsonify(
+                    error="This session cannot accept a voucher.",
+                    code="session_inactive",
+                ), 409
+
+            db.execute(
+                "DELETE FROM voucher_attempts WHERE attempted_at <= ?",
+                (now - VOUCHER_ATTEMPT_WINDOW_SECONDS,),
+            )
+            attempts = db.execute(
+                "SELECT COUNT(*) AS count FROM voucher_attempts WHERE source_ip=?",
+                (source_ip,),
+            ).fetchone()["count"]
+            if attempts >= MAX_VOUCHER_ATTEMPTS:
+                return jsonify(
+                    error="Too many voucher attempts. Please try again later.",
+                    code="rate_limited",
+                ), 429
+
+            voucher = None
+            if re.fullmatch(r"[0-9]{6}", code):
+                voucher = db.execute(
+                    """SELECT id, credit_seconds FROM vouchers
+                       WHERE code_hash=? AND redeemed_at IS NULL""",
+                    (voucher_digest(code),),
+                ).fetchone()
+            if not voucher:
+                db.execute(
+                    "INSERT INTO voucher_attempts(source_ip, attempted_at) VALUES (?, ?)",
+                    (source_ip, now),
+                )
+                return jsonify(
+                    error="Voucher is invalid or has already been used.",
+                    code="invalid_voucher",
+                ), 400
+
+            added_seconds = voucher["credit_seconds"]
+            if payment["status"] == "waiting":
+                db.execute(
+                    """UPDATE payments SET credit_seconds=credit_seconds + ?,
+                       lease_until=MAX(lease_until, ?) WHERE id=?""",
+                    (
+                        added_seconds,
+                        now + int(setting("payment_window_seconds")),
+                        payment_id,
+                    ),
+                )
+                remaining_seconds = 0
+            elif payment["status"] == "credited":
+                expires_at = payment["expires_at"] + added_seconds
+                db.execute(
+                    """UPDATE payments SET credit_seconds=credit_seconds + ?,
+                       expires_at=? WHERE id=?""",
+                    (added_seconds, expires_at, payment_id),
+                )
+                remaining_seconds = expires_at - now
+            else:
+                remaining_seconds = payment["remaining_seconds"] + added_seconds
+                db.execute(
+                    """UPDATE payments SET credit_seconds=credit_seconds + ?,
+                       remaining_seconds=? WHERE id=?""",
+                    (added_seconds, remaining_seconds, payment_id),
+                )
+
+            db.execute(
+                """UPDATE vouchers SET redeemed_at=?, redeemed_payment_id=?,
+                   redeemed_client_mac=? WHERE id=? AND redeemed_at IS NULL""",
+                (now, payment_id, payment["client_mac"], voucher["id"]),
+            )
+            write_event(
+                db,
+                "voucher_redeemed",
+                "Voucher redeemed: {} minutes added".format(added_seconds // 60),
+                payment["client_mac"],
+            )
+            updated_credit_seconds = payment["credit_seconds"] + added_seconds
+
+        return jsonify(
+            status=payment["status"],
+            added_seconds=added_seconds,
+            credit_seconds=updated_credit_seconds,
+            remaining_seconds=remaining_seconds,
+        )
 
     @app.post("/api/payment/<payment_id>/arm")
     def arm_coin_slot(payment_id):
@@ -818,37 +1088,18 @@ def create_app(config=None):
             remaining_seconds=payment["credit_seconds"],
         )
 
+    def admin_session_active():
+        expires_at = session.get("admin_authenticated_until")
+        return isinstance(expires_at, int) and expires_at > int(time.time())
+
     def admin_authorized(allow_password_change=False):
         if not _admin_allowed(request.remote_addr or "", app.config["ADMIN_CIDRS"]):
             abort(403)
-        with connect() as db:
-            credentials_row = {
-                row["key"]: row["value"]
-                for row in db.execute(
-                    """SELECT key, value FROM settings
-                       WHERE key IN (
-                           'admin_username', 'admin_password_hash',
-                           'admin_password_change_required'
-                       )"""
-                )
-            }
-        credentials = request.authorization
-        if (
-            not credentials
-            or credentials.username != credentials_row["admin_username"]
-            or not check_password_hash(
-                credentials_row["admin_password_hash"],
-                credentials.password or "",
-            )
-        ):
-            response = make_response("Admin authentication required", 401)
-            response.headers["WWW-Authenticate"] = 'Basic realm="Piso WiFi Admin"'
-            abort(response)
-        if (
-            credentials_row["admin_password_change_required"] == "1"
-            and not allow_password_change
-        ):
+        if not admin_session_active():
+            return redirect(url_for("admin_login", message="Please sign in again."))
+        if setting("admin_password_change_required") == "1" and not allow_password_change:
             abort(403, "Change the default admin password before using settings")
+        return None
 
     def csrf_token():
         if "csrf" not in session:
@@ -865,6 +1116,53 @@ def create_app(config=None):
                     code="csrf_failed",
                 ), 400
             abort(400, "Invalid CSRF token")
+
+    @app.route("/admin/login", methods=["GET", "POST"])
+    def admin_login():
+        if not _admin_allowed(request.remote_addr or "", app.config["ADMIN_CIDRS"]):
+            abort(403)
+        if request.method == "GET":
+            if admin_session_active():
+                return redirect(url_for("admin_page"))
+            return render_template(
+                "admin_login.html",
+                csrf=csrf_token(),
+                message=request.args.get("message", ""),
+                error="",
+            )
+
+        check_csrf()
+        username = request.form.get("username", "")
+        password = request.form.get("password", "")
+        with connect() as db:
+            credentials_row = {
+                row["key"]: row["value"]
+                for row in db.execute(
+                    """SELECT key, value FROM settings
+                       WHERE key IN ('admin_username', 'admin_password_hash')"""
+                )
+            }
+        if (
+            username != credentials_row["admin_username"]
+            or not check_password_hash(
+                credentials_row["admin_password_hash"], password
+            )
+        ):
+            record_event("admin_login_failed", "Failed admin sign-in attempt")
+            return render_template(
+                "admin_login.html",
+                csrf=csrf_token(),
+                message="",
+                error="Invalid username or password.",
+            ), 401
+
+        session.clear()
+        session["admin_authenticated_until"] = (
+            int(time.time()) + ADMIN_SESSION_TIMEOUT_SECONDS
+        )
+        record_event("admin_login", "Admin signed in")
+        csrf_token()
+        return redirect(url_for("admin_page"))
 
     def load_payment(payment_id):
         with connect() as db:
@@ -899,6 +1197,12 @@ def create_app(config=None):
             db.execute(
                 "UPDATE payments SET connection_logged=1 WHERE id=?",
                 (payment_id,),
+            )
+            write_event(
+                db,
+                "client_connected",
+                "Client connected to paid Wi-Fi session",
+                payment["client_mac"],
             )
             history_count = db.execute(
                 "SELECT COUNT(*) AS count FROM connection_history"
@@ -941,6 +1245,12 @@ def create_app(config=None):
                    remaining_seconds=? WHERE id=?""",
                 (remaining_seconds, payment_id),
             )
+            write_event(
+                db,
+                "client_paused",
+                "Client paused paid Wi-Fi session",
+                payment["client_mac"],
+            )
         with traffic_samples_lock:
             traffic_samples.pop(payment["client_mac"], None)
         return jsonify(status="paused", remaining_seconds=remaining_seconds)
@@ -972,6 +1282,12 @@ def create_app(config=None):
                    remaining_seconds=0 WHERE id=?""",
                 (expires_at, payment_id),
             )
+            write_event(
+                db,
+                "client_connected",
+                "Client resumed paid Wi-Fi session",
+                payment["client_mac"],
+            )
         return jsonify(status="credited", remaining_seconds=remaining_seconds)
 
     @app.post("/api/payment/<payment_id>/end")
@@ -996,13 +1312,36 @@ def create_app(config=None):
                    remaining_seconds=0, coin_armed_until=0 WHERE id=?""",
                 (payment_id,),
             )
+            write_event(
+                db,
+                "client_disconnected",
+                "Client ended paid Wi-Fi session",
+                payment["client_mac"],
+            )
         with traffic_samples_lock:
             traffic_samples.pop(payment["client_mac"], None)
         return jsonify(status="ended", remaining_seconds=0)
 
     @app.get("/admin")
     def admin_page():
-        admin_authorized(allow_password_change=True)
+        auth_response = admin_authorized(allow_password_change=True)
+        if auth_response is not None:
+            return auth_response
+        try:
+            event_page = int(request.args.get("events_page", "1"))
+        except ValueError:
+            abort(400, "Event log page must be a whole number")
+        if event_page < 1:
+            abort(400, "Event log page must be positive")
+        local_now = datetime.now().astimezone()
+        today_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+        period_starts = {
+            "today": today_start,
+            "this_week": today_start - timedelta(days=today_start.weekday()),
+            "this_month": local_now.replace(
+                day=1, hour=0, minute=0, second=0, microsecond=0
+            ),
+        }
         with connect() as db:
             connection_count = db.execute(
                 "SELECT COUNT(*) AS count FROM connection_history"
@@ -1011,6 +1350,26 @@ def create_app(config=None):
                 """SELECT client_mac, client_ip, connected_at
                    FROM connection_history ORDER BY id DESC LIMIT 20"""
             ).fetchall()
+            credit_totals = {
+                period: db.execute(
+                    "SELECT COALESCE(SUM(denomination), 0) AS total FROM coin_credits WHERE credited_at >= ?",
+                    (int(start.timestamp()),),
+                ).fetchone()["total"]
+                for period, start in period_starts.items()
+            }
+            event_count = db.execute(
+                "SELECT COUNT(*) AS count FROM machine_events"
+            ).fetchone()["count"]
+            event_page_count = max(
+                1, (event_count + MAX_ADMIN_EVENT_ROWS - 1) // MAX_ADMIN_EVENT_ROWS
+            )
+            event_page = min(event_page, event_page_count)
+            event_offset = (event_page - 1) * MAX_ADMIN_EVENT_ROWS
+            event_rows = db.execute(
+                """SELECT occurred_at, event_type, message, source_ip, client_mac
+                   FROM machine_events ORDER BY id DESC LIMIT ? OFFSET ?""",
+                (MAX_ADMIN_EVENT_ROWS, event_offset),
+            ).fetchall()
         return render_template(
             "admin.html",
             csrf=csrf_token(),
@@ -1018,7 +1377,28 @@ def create_app(config=None):
             minutes_per_5=setting("minutes_per_5"),
             minutes_per_10=setting("minutes_per_10"),
             payment_window_seconds=setting("payment_window_seconds"),
+            upload_rate_kbps=setting("upload_rate_kbps"),
+            download_rate_kbps=setting("download_rate_kbps"),
+            credit_totals=credit_totals,
+            event_rows=[
+                {
+                    "occurred_at": time.strftime(
+                        "%Y-%m-%d %H:%M:%S", time.localtime(row["occurred_at"])
+                    ),
+                    "event_type": row["event_type"],
+                    "message": row["message"],
+                    "source_ip": row["source_ip"],
+                    "client_mac": row["client_mac"],
+                }
+                for row in event_rows
+            ],
+            event_count=event_count,
+            event_page=event_page,
+            event_page_count=event_page_count,
+            event_start=event_offset + 1 if event_count else 0,
+            event_end=min(event_offset + len(event_rows), event_count),
             test_coins=app.config["ALLOW_TEST_COINS"],
+            coin_reader_enabled=app.config["COIN_READER_ENABLED"],
             admin_username=setting("admin_username"),
             must_change_password=setting("admin_password_change_required") == "1",
             connection_count=connection_count,
@@ -1035,9 +1415,101 @@ def create_app(config=None):
             message=request.args.get("message", ""),
         )
 
+    @app.post("/admin/theme")
+    def update_color_theme():
+        auth_response = admin_authorized()
+        if auth_response is not None:
+            return auth_response
+        check_csrf()
+        theme = request.form.get("theme", "")
+        if theme not in COLOR_THEMES:
+            abort(400, "Choose a valid color theme")
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "UPDATE settings SET value=? WHERE key='color_theme'",
+                (theme,),
+            )
+            write_event(
+                db,
+                "admin_theme_updated",
+                "Admin changed the system color theme to {}".format(theme),
+            )
+        return redirect(url_for("admin_page", message="Color theme updated."))
+
+    @app.post("/admin/vouchers")
+    def generate_vouchers():
+        auth_response = admin_authorized()
+        if auth_response is not None:
+            return auth_response
+        check_csrf()
+
+        minutes_value = request.form.get("minutes", "")
+        quantity_value = request.form.get("quantity", "")
+        if not re.fullmatch(r"[0-9]{1,6}", minutes_value):
+            abort(400, "Voucher minutes must be a whole number")
+        if not re.fullmatch(r"[0-9]{1,2}", quantity_value):
+            abort(400, "Voucher quantity must be a whole number")
+        minutes = int(minutes_value)
+        quantity = int(quantity_value)
+        if not 1 <= minutes <= MAX_VOUCHER_MINUTES:
+            abort(400, "Voucher duration must not exceed 90 days (129600 minutes)")
+        if not 1 <= quantity <= MAX_VOUCHER_BATCH_SIZE:
+            abort(400, "Voucher quantity must be between 1 and 50")
+
+        now = int(time.time())
+        credit_seconds = minutes * 60
+        codes = []
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for _ in range(quantity):
+                for _ in range(1000):
+                    code = "{:06d}".format(secrets.randbelow(1_000_000))
+                    cursor = db.execute(
+                        """INSERT OR IGNORE INTO vouchers
+                           (code_hash, credit_seconds, created_at)
+                           VALUES (?, ?, ?)""",
+                        (voucher_digest(code), credit_seconds, now),
+                    )
+                    if cursor.rowcount == 1:
+                        codes.append(code)
+                        break
+                else:
+                    abort(503, "Unable to generate a unique voucher. Please try again.")
+            write_event(
+                db,
+                "vouchers_generated",
+                "Admin generated {} voucher(s), {} minutes each".format(
+                    quantity, minutes
+                ),
+            )
+
+        response = make_response(
+            render_template(
+                "voucher_codes.html",
+                vouchers=codes,
+                minutes=minutes,
+            )
+        )
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        return response
+
+    @app.post("/admin/logout")
+    def logout_admin():
+        auth_response = admin_authorized(allow_password_change=True)
+        if auth_response is not None:
+            return auth_response
+        check_csrf()
+        session.clear()
+        record_event("admin_logout", "Admin signed out")
+        return redirect(url_for("admin_login", message="You have been logged out."))
+
     @app.post("/admin/change-password")
     def change_admin_password():
-        admin_authorized(allow_password_change=True)
+        auth_response = admin_authorized(allow_password_change=True)
+        if auth_response is not None:
+            return auth_response
         check_csrf()
         password = request.form.get("new_password", "")
         confirmation = request.form.get("confirm_password", "")
@@ -1057,11 +1529,17 @@ def create_app(config=None):
                 """UPDATE settings SET value='0'
                    WHERE key='admin_password_change_required'"""
             )
-        return redirect("/admin?message=Password%20changed.%20Sign%20in%20again")
+            write_event(db, "admin_password_changed", "Admin password changed")
+        session.clear()
+        return redirect(
+            url_for("admin_login", message="Password changed. Please sign in again.")
+        )
 
     @app.post("/admin/settings")
     def update_settings():
-        admin_authorized()
+        auth_response = admin_authorized()
+        if auth_response is not None:
+            return auth_response
         check_csrf()
         try:
             rates = {
@@ -1069,21 +1547,59 @@ def create_app(config=None):
                 for key in COIN_RATE_SETTINGS.values()
             }
             window = int(request.form.get("payment_window_seconds", ""))
+            upload_rate = int(
+                request.form.get("upload_rate_kbps", setting("upload_rate_kbps"))
+            )
+            download_rate = int(
+                request.form.get("download_rate_kbps", setting("download_rate_kbps"))
+            )
         except ValueError:
             abort(400, "Settings must be whole numbers")
         if any(not 1 <= minutes <= 1440 for minutes in rates.values()) or not 30 <= window <= 900:
             abort(400, "Settings are outside the allowed range")
+        if not (
+            MIN_CLIENT_RATE_KBPS <= upload_rate <= MAX_CLIENT_RATE_KBPS
+            and MIN_CLIENT_RATE_KBPS <= download_rate <= MAX_CLIENT_RATE_KBPS
+        ):
+            abort(400, "Bandwidth limits must be between 64 and 100000 kbps")
+        rates_changed = (
+            upload_rate != int(setting("upload_rate_kbps"))
+            or download_rate != int(setting("download_rate_kbps"))
+        )
+        if rates_changed:
+            try:
+                apply_client_rates(upload_rate, download_rate)
+            except RuntimeError as exc:
+                abort(503, str(exc))
         with connect() as db:
             db.executemany(
                 "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 [(key, str(value)) for key, value in rates.items()]
-                + [("payment_window_seconds", str(window))],
+                + [
+                    ("payment_window_seconds", str(window)),
+                    ("upload_rate_kbps", str(upload_rate)),
+                    ("download_rate_kbps", str(download_rate)),
+                ],
+            )
+            write_event(
+                db,
+                "admin_settings_updated",
+                "Admin updated settings: coin times {}m/{}m/{}m, payment window {}s; upload {} kbps; download {} kbps".format(
+                    rates["minutes_per_1"],
+                    rates["minutes_per_5"],
+                    rates["minutes_per_10"],
+                    window,
+                    upload_rate,
+                    download_rate,
+                ),
             )
         return redirect("/admin?message=Settings%20saved")
 
     @app.post("/admin/banner")
     def update_banner():
-        admin_authorized()
+        auth_response = admin_authorized()
+        if auth_response is not None:
+            return auth_response
         check_csrf()
         upload = request.files.get("banner")
         if upload is None or not upload.filename:
@@ -1141,21 +1657,27 @@ def create_app(config=None):
                    ON CONFLICT(key) DO UPDATE SET value=excluded.value""",
                 (filename,),
             )
+            write_event(db, "banner_updated", "Admin updated the portal banner")
         return redirect("/admin?message=Banner%20updated")
 
     @app.post("/admin/banner/reset")
     def reset_banner():
-        admin_authorized()
+        auth_response = admin_authorized()
+        if auth_response is not None:
+            return auth_response
         check_csrf()
         with connect() as db:
             db.execute(
                 "UPDATE settings SET value='' WHERE key='banner_filename'"
             )
+            write_event(db, "banner_reset", "Admin restored the default portal banner")
         return redirect("/admin?message=Default%20banner%20restored")
 
     @app.post("/admin/test-coin")
     def test_coin():
-        admin_authorized()
+        auth_response = admin_authorized()
+        if auth_response is not None:
+            return auth_response
         check_csrf()
         if not app.config["ALLOW_TEST_COINS"]:
             abort(404)

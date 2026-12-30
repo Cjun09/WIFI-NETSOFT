@@ -1,0 +1,3 @@
+*.sh text eol=lf
+/bandwidth_helper.py text eol=lf
+/image/overlay/usr/local/sbin/pisowifi-image-firstboot text eol=lf

@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-wan_if="${PISOWIFI_WAN_INTERFACE:-end0}"
-lan_if="${PISOWIFI_LAN_INTERFACE:-enx00e04c8809fb}"
-lan_address="10.0.0.1/24"
-lan_subnet="10.0.0.0/24"
-lan_ip="10.0.0.1"
-
 if [[ ${EUID} -ne 0 ]]; then
     echo "Run this installer as root: sudo bash install.sh" >&2
     exit 1
 fi
+
+requested_auto_setup="${PISOWIFI_AUTO_SETUP:-}"
+requested_wan_if="${PISOWIFI_WAN_INTERFACE:-}"
+requested_lan_if="${PISOWIFI_LAN_INTERFACE:-}"
+requested_lan_ip="${PISOWIFI_LAN_IP:-}"
+requested_admin_username="${PISOWIFI_ADMIN_USERNAME:-}"
+requested_admin_password="${PISOWIFI_ADMIN_PASSWORD:-}"
+requested_coin_relay_enabled="${PISOWIFI_COIN_RELAY_ENABLED:-}"
+requested_coin_relay_line="${PISOWIFI_GPIO_RELAY_LINE:-}"
 
 if [[ -f /etc/pisowifi.env ]]; then
     set -a
@@ -18,8 +21,36 @@ if [[ -f /etc/pisowifi.env ]]; then
     set +a
 fi
 
-coin_relay_enabled="${PISOWIFI_COIN_RELAY_ENABLED:-0}"
-coin_relay_line="${PISOWIFI_GPIO_RELAY_LINE:-11}"
+auto_setup="${requested_auto_setup:-${PISOWIFI_AUTO_SETUP:-0}}"
+wan_if="${requested_wan_if:-${PISOWIFI_WAN_INTERFACE:-end0}}"
+lan_if="${requested_lan_if:-${PISOWIFI_LAN_INTERFACE:-enx00e04c8809fb}}"
+lan_ip="${requested_lan_ip:-${PISOWIFI_LAN_IP:-10.0.0.1}}"
+lan_config="$(
+python3 - "${lan_ip}" <<'PY'
+import ipaddress
+import sys
+
+try:
+    interface = ipaddress.ip_interface(sys.argv[1] + "/24")
+except ValueError as exc:
+    raise SystemExit("Invalid PISOWIFI_LAN_IP: " + str(exc))
+
+if interface.ip != interface.network.network_address + 1:
+    raise SystemExit("PISOWIFI_LAN_IP must be the first address in an AP /24 subnet.")
+
+print(
+    interface.ip,
+    interface.network,
+    interface.network.network_address + 50,
+    interface.network.network_address + 200,
+)
+PY
+)"
+read -r lan_ip lan_subnet dhcp_start dhcp_end <<< "${lan_config}"
+lan_address="${lan_ip}/24"
+
+coin_relay_enabled="${requested_coin_relay_enabled:-${PISOWIFI_COIN_RELAY_ENABLED:-0}}"
+coin_relay_line="${requested_coin_relay_line:-${PISOWIFI_GPIO_RELAY_LINE:-11}}"
 if [[ "${coin_relay_enabled}" != "0" && "${coin_relay_enabled}" != "1" ]]; then
     echo "PISOWIFI_COIN_RELAY_ENABLED must be 0 or 1." >&2
     exit 1
@@ -40,7 +71,7 @@ if [[ -z "${ndsctl_path}" || ! -x /usr/bin/opennds ]]; then
     exit 1
 fi
 
-if [[ ! -f app.py || ! -f coin_reader.py || ! -f redirect_server.py || ! -f requirements.txt || ! -f templates/client.html || ! -f templates/dashboard.html || ! -f templates/admin.html || ! -f static/611qz-emblem.png || ! -f static/611qz-default-banner.jpg ]]; then
+if [[ ! -f app.py || ! -f bandwidth_helper.py || ! -f coin_reader.py || ! -f redirect_server.py || ! -f requirements.txt || ! -f templates/client.html || ! -f templates/dashboard.html || ! -f templates/admin.html || ! -f templates/admin_login.html || ! -f templates/voucher_codes.html || ! -f static/theme.css || ! -f static/611qz-emblem.png || ! -f static/611qz-default-banner.jpg ]]; then
     echo "Run this script from the WIFI-NETSOFT project directory with its templates and static directories." >&2
     exit 1
 fi
@@ -92,16 +123,19 @@ for line in routes.splitlines():
         )
 PY
 
-admin_cidrs="${PISOWIFI_ADMIN_CIDRS:-${PISOWIFI_ADMIN_CIDR:-192.168.0.0/24}}"
-if [[ ",${admin_cidrs}," != *",10.0.0.0/24,"* ]]; then
-    admin_cidrs="${admin_cidrs},10.0.0.0/24"
+wan_cidr="$(ip -o -4 addr show dev "${wan_if}" scope global | awk 'NR == 1 {print $4}')"
+admin_cidrs="${PISOWIFI_ADMIN_CIDRS:-${PISOWIFI_ADMIN_CIDR:-${wan_cidr:-192.168.0.0/24}}}"
+if [[ ",${admin_cidrs}," != *",${lan_subnet},"* ]]; then
+    admin_cidrs="${admin_cidrs},${lan_subnet}"
 fi
-read -r -p "Trusted admin networks, comma separated [${admin_cidrs}]: " entered_cidrs
-if [[ -n "${entered_cidrs}" ]]; then
-    admin_cidrs="${entered_cidrs}"
+if [[ "${auto_setup}" != "1" ]]; then
+    read -r -p "Trusted admin networks, comma separated [${admin_cidrs}]: " entered_cidrs
+    if [[ -n "${entered_cidrs}" ]]; then
+        admin_cidrs="${entered_cidrs}"
+    fi
 fi
 admin_cidrs="$(
-python3 - "${admin_cidrs}" <<'PY'
+python3 - "${admin_cidrs}" "${lan_subnet}" <<'PY'
 import ipaddress
 import sys
 
@@ -118,7 +152,7 @@ for value in values:
     if network not in networks:
         networks.append(network)
 
-ap_network = ipaddress.ip_network("10.0.0.0/24")
+ap_network = ipaddress.ip_network(sys.argv[2])
 if not any(
     network.version == ap_network.version and ap_network.subnet_of(network)
     for network in networks
@@ -131,13 +165,15 @@ PY
 echo "Planned changes:"
 echo "  WAN: ${wan_if} (will not be reconfigured)"
 echo "  AP LAN: ${lan_if} at ${lan_address}"
-echo "  DHCP/DNS: 10.0.0.50-10.0.0.200"
+echo "  DHCP/DNS: ${dhcp_start}-${dhcp_end}"
 echo "  OpenNDS gateway: ${lan_if}; FAS port: 2080; secure level: 1"
-read -r -p "Apply these AP-side network changes? [y/N] " confirm
-case "${confirm}" in
-    y|Y|yes|YES) ;;
-    *) echo "Cancelled; no network configuration was changed."; exit 0 ;;
-esac
+if [[ "${auto_setup}" != "1" ]]; then
+    read -r -p "Apply these AP-side network changes? [y/N] " confirm
+    case "${confirm}" in
+        y|Y|yes|YES) ;;
+        *) echo "Cancelled; no network configuration was changed."; exit 0 ;;
+    esac
+fi
 
 backup_file() {
     local path="$1"
@@ -159,16 +195,17 @@ fi
 
 install -d -o root -g root -m 0755 /opt/pisowifi /opt/pisowifi/templates /opt/pisowifi/static
 install -o root -g root -m 0644 app.py coin_reader.py redirect_server.py requirements.txt /opt/pisowifi/
-install -o root -g root -m 0644 templates/client.html templates/dashboard.html templates/admin.html /opt/pisowifi/templates/
-install -o root -g root -m 0644 static/611qz-emblem.png static/611qz-default-banner.jpg /opt/pisowifi/static/
+install -o root -g root -m 0644 templates/client.html templates/dashboard.html templates/admin.html templates/admin_login.html templates/voucher_codes.html /opt/pisowifi/templates/
+install -o root -g root -m 0644 static/611qz-emblem.png static/611qz-default-banner.jpg static/theme.css /opt/pisowifi/static/
+install -o root -g root -m 0755 bandwidth_helper.py /usr/local/sbin/pisowifi-set-opennds-rates
 python3 -m venv --system-site-packages /opt/pisowifi/venv
 install -d -o pisowifi -g pisowifi -m 0750 /var/lib/pisowifi
 install -d -o pisowifi -g pisowifi -m 0750 /var/lib/pisowifi/banner
 
 secret_key="${PISOWIFI_SECRET_KEY:-$(openssl rand -hex 32)}"
 fas_key="${PISOWIFI_FAS_KEY:-$(openssl rand -hex 32)}"
-admin_username="${PISOWIFI_ADMIN_USERNAME:-611qz}"
-admin_password="${PISOWIFI_ADMIN_PASSWORD:-611qz}"
+admin_username="${requested_admin_username:-${PISOWIFI_ADMIN_USERNAME:-611qz}}"
+admin_password="${requested_admin_password:-${PISOWIFI_ADMIN_PASSWORD:-611qz}}"
 coin_event_token="${PISOWIFI_COIN_EVENT_TOKEN:-$(openssl rand -hex 32)}"
 nft_path="$(command -v nft)"
 
@@ -180,6 +217,8 @@ backup_file /etc/pisowifi/nftables.conf
 backup_file /usr/local/sbin/pisowifi-nft-apply
 backup_file /etc/systemd/system/pisowifi-nat.service
 backup_file /usr/local/bin/pisowifi-deauth
+backup_file /usr/local/bin/pisowifi-set-bandwidth
+backup_file /usr/local/sbin/pisowifi-set-opennds-rates
 backup_file /etc/sudoers.d/pisowifi
 backup_file /etc/pisowifi-coin.env
 backup_file /etc/pisowifi.env
@@ -188,6 +227,33 @@ backup_file /etc/systemd/system/pisowifi-redirect.service
 backup_file /etc/systemd/system/pisowifi-coin-reader.service
 
 install -d -o root -g root -m 0755 /etc/systemd/network /etc/dnsmasq.d /etc/config /etc/pisowifi
+
+read -r client_upload_rate client_download_rate < <(
+python3 - /etc/config/opennds <<'PY'
+import os
+import re
+import sys
+
+rates = {"uploadrate": 512, "downloadrate": 1024}
+path = sys.argv[1]
+if os.path.isfile(path):
+    in_opennds = False
+    with open(path, encoding="utf-8") as config_file:
+        for line in config_file:
+            section = re.match(r"^\s*config\s+(\S+)", line)
+            if section:
+                in_opennds = section.group(1) == "opennds"
+                continue
+            if not in_opennds:
+                continue
+            option = re.match(r"^\s*option\s+(uploadrate|downloadrate)\s+['\"]?([0-9]+)", line)
+            if option:
+                value = int(option.group(2))
+                if 64 <= value <= 100000:
+                    rates[option.group(1)] = value
+print(rates["uploadrate"], rates["downloadrate"])
+PY
+)
 
 cat > /etc/systemd/network/00-pisowifi-lan.network <<EOF
 [Match]
@@ -205,7 +271,7 @@ listen-address=${lan_ip}
 bind-dynamic
 except-interface=lo
 dhcp-authoritative
-dhcp-range=10.0.0.50,10.0.0.200,255.255.255.0,12h
+dhcp-range=${dhcp_start},${dhcp_end},255.255.255.0,12h
 dhcp-option=option:router,${lan_ip}
 dhcp-option=option:dns-server,${lan_ip}
 server=${wan_gateway}
@@ -218,6 +284,9 @@ config opennds
     option enabled '1'
     option gatewayinterface '${lan_if}'
     option fasport '2080'
+    option ratecheckwindow '2'
+    option uploadrate '${client_upload_rate}'
+    option downloadrate '${client_download_rate}'
     option fas_secure_enabled '1'
     option faskey '${fas_key}'
     option faspath '/'
@@ -300,7 +369,20 @@ exec /usr/bin/sudo -n "${ndsctl_path}" "\$action" "\$client"
 EOF
 chown root:root /usr/local/bin/pisowifi-deauth
 chmod 0755 /usr/local/bin/pisowifi-deauth
-printf 'pisowifi ALL=(root) NOPASSWD: %s auth *, %s deauth *, %s json *\n' \
+
+cat > /usr/local/bin/pisowifi-set-bandwidth <<'EOF'
+#!/bin/sh
+set -eu
+[ "$#" -eq 2 ] || exit 2
+case "$1$2" in
+    *[!0-9]*|'') exit 2 ;;
+esac
+exec /usr/bin/sudo -n /usr/local/sbin/pisowifi-set-opennds-rates "$1" "$2"
+EOF
+chown root:root /usr/local/bin/pisowifi-set-bandwidth
+chmod 0755 /usr/local/bin/pisowifi-set-bandwidth
+
+printf 'pisowifi ALL=(root) NOPASSWD: %s auth *, %s deauth *, %s json *, /usr/local/sbin/pisowifi-set-opennds-rates [0-9]* [0-9]*\n' \
     "${ndsctl_path}" "${ndsctl_path}" "${ndsctl_path}" > /etc/sudoers.d/pisowifi
 chmod 0440 /etc/sudoers.d/pisowifi
 visudo -cf /etc/sudoers.d/pisowifi
@@ -316,7 +398,10 @@ PISOWIFI_ALLOW_TEST_COINS=0
 PISOWIFI_COIN_READER_ENABLED=1
 PISOWIFI_COIN_RELAY_ENABLED=${coin_relay_enabled}
 PISOWIFI_GPIO_RELAY_LINE=${coin_relay_line}
+PISOWIFI_WAN_INTERFACE=${wan_if}
 PISOWIFI_LAN_INTERFACE=${lan_if}
+PISOWIFI_LAN_IP=${lan_ip}
+PISOWIFI_LAN_SUBNET=${lan_subnet}
 PISOWIFI_DATABASE=/var/lib/pisowifi/pisowifi.sqlite3
 PISOWIFI_COIN_EVENT_TOKEN=${coin_event_token}
 PISOWIFI_NDSCTL=/usr/local/bin/pisowifi-deauth
@@ -347,6 +432,8 @@ Restart=on-failure
 RestartSec=3
 ProtectSystem=full
 ProtectHome=true
+# The sudo-only bandwidth helper updates the OpenNDS configuration here.
+ReadWritePaths=/etc/config
 
 [Install]
 WantedBy=multi-user.target
@@ -363,6 +450,7 @@ Type=simple
 User=pisowifi
 Group=pisowifi
 WorkingDirectory=/opt/pisowifi
+EnvironmentFile=/etc/pisowifi.env
 ExecStart=/opt/pisowifi/venv/bin/python /opt/pisowifi/redirect_server.py
 Restart=on-failure
 RestartSec=2
@@ -438,12 +526,17 @@ fi
 echo
 echo "Piso WiFi portal and AP-side network are installed."
 echo "WAN ${wan_if} was not reconfigured."
-echo "AP gateway: ${lan_ip}; DHCP range: 10.0.0.50-10.0.0.200"
-echo "Portal URL: http://${lan_ip}/ redirects to http://${lan_ip}:2080/"
+echo "AP gateway: ${lan_ip}; DHCP range: ${dhcp_start}-${dhcp_end}"
+echo "Portal URL: http://${lan_ip}/ opens the insert-coin page through OpenNDS FAS."
 echo "Admin URL: http://<Orange-Pi-management-IP>:2080/admin"
-echo "Admin username: ${admin_username}"
-echo "Initial admin password: ${admin_password} (change required on first login if using the default)"
-echo "OpenNDS FAS key: ${fas_key}"
+if [[ "${auto_setup}" == "1" ]]; then
+    echo "Admin credentials are saved in /root/pisowifi-admin-credentials.txt."
+    echo "OpenNDS FAS key is saved in /etc/pisowifi.env."
+else
+    echo "Admin username: ${admin_username}"
+    echo "Initial admin password: ${admin_password} (change required on first login if using the default)"
+    echo "OpenNDS FAS key: ${fas_key}"
+fi
 echo
 echo "The AP must be in bridge/AP mode with its own DHCP server disabled."
 echo "Coin reader: PA12, active-low pulses; ₱1=1, ₱5=5, ₱10=10."

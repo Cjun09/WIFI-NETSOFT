@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+state_dir="/var/lib/pisowifi-image"
+credential_env="/etc/pisowifi-image.env"
+credential_file="/root/pisowifi-admin-credentials.txt"
+database="/var/lib/pisowifi/pisowifi.sqlite3"
+source_dir="/opt/pisowifi-image/source"
+relay_enabled=0
+relay_line=11
+
+if [[ -f "${state_dir}/setup-complete" ]]; then
+    exit 0
+fi
+
+install -d -o root -g root -m 0700 "${state_dir}"
+
+if [[ -f /etc/pisowifi-image-settings ]]; then
+    . /etc/pisowifi-image-settings
+    relay_enabled="${PISOWIFI_IMAGE_COIN_RELAY_ENABLED:-0}"
+    relay_line="${PISOWIFI_IMAGE_GPIO_RELAY_LINE:-11}"
+fi
+if [[ ! "${relay_enabled}" =~ ^[01]$ || ! "${relay_line}" =~ ^[0-9]+$ ]]; then
+    echo "Invalid image GPIO relay settings." >&2
+    exit 1
+fi
+
+if [[ ! -f "${credential_env}" && ! -f "${database}" ]]; then
+    admin_username="admin-$(openssl rand -hex 4)"
+    admin_password="$(openssl rand -hex 8)"
+    umask 077
+    cat > "${credential_env}" <<EOF
+PISOWIFI_ADMIN_USERNAME=${admin_username}
+PISOWIFI_ADMIN_PASSWORD=${admin_password}
+EOF
+fi
+
+if [[ -f "${credential_env}" ]]; then
+    set -a
+    . "${credential_env}"
+    set +a
+    if [[ ! -f "${credential_file}" ]]; then
+        umask 077
+        {
+            printf 'Piso WiFi admin username: %s\n' "${PISOWIFI_ADMIN_USERNAME}"
+            printf 'Piso WiFi initial password: %s\n' "${PISOWIFI_ADMIN_PASSWORD}"
+            printf 'Change this password after signing in.\n'
+        } > "${credential_file}"
+    fi
+else
+    umask 077
+    printf 'An existing Piso WiFi database was found; its admin account and credentials were preserved.\n' \
+        > "${credential_file}"
+fi
+chmod 0600 "${credential_file}"
+if [[ -f "${credential_env}" ]]; then
+    chmod 0600 "${credential_env}"
+fi
+
+usb_lan_interface() {
+    local device iface
+    for path in /sys/class/net/*; do
+        iface="${path##*/}"
+        [[ "${iface}" == "lo" ]] && continue
+        [[ -r "${path}/type" ]] && [[ "$(cat "${path}/type")" == "1" ]] || continue
+        device="$(readlink -f "${path}/device" 2>/dev/null || true)"
+        if [[ "${device}" == *"/usb"* ]]; then
+            printf '%s\n' "${iface}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+native_wan_interface() {
+    local route iface device
+    while IFS= read -r route; do
+        iface="$(awk '{for (i=1; i<=NF; i++) if ($i == "dev") {print $(i+1); exit}}' <<< "${route}")"
+        [[ -n "${iface}" && -r "/sys/class/net/${iface}/type" ]] || continue
+        device="$(readlink -f "/sys/class/net/${iface}/device" 2>/dev/null || true)"
+        if [[ "$(cat "/sys/class/net/${iface}/type")" == "1" && "${device}" != *"/usb"* ]]; then
+            printf '%s\n' "${iface}"
+            return 0
+        fi
+    done < <(ip -4 route show default)
+    return 1
+}
+
+echo "Waiting for native Ethernet DHCP and the USB AP adapter..."
+for _ in $(seq 1 300); do
+    wan_if="$(native_wan_interface || true)"
+    lan_if="$(usb_lan_interface || true)"
+    if [[ -n "${wan_if}" && -n "${lan_if}" && "${wan_if}" != "${lan_if}" ]]; then
+        break
+    fi
+    sleep 1
+done
+
+if [[ -z "${wan_if:-}" || -z "${lan_if:-}" || "${wan_if}" == "${lan_if}" ]]; then
+    echo "Could not identify separate native-WAN and USB-AP Ethernet interfaces." >&2
+    exit 1
+fi
+
+lan_ip="$(
+python3 - <<'PY'
+import ipaddress
+import subprocess
+
+routes = subprocess.run(
+    ["ip", "-4", "route", "show"],
+    check=True,
+    capture_output=True,
+    text=True,
+).stdout
+used_networks = []
+for line in routes.splitlines():
+    destination = line.split()[0]
+    if destination == "default":
+        continue
+    try:
+        used_networks.append(ipaddress.ip_network(destination, strict=False))
+    except ValueError:
+        continue
+
+for pool in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"):
+    for network in ipaddress.ip_network(pool).subnets(new_prefix=24):
+        if not any(network.overlaps(used) for used in used_networks):
+            print(network.network_address + 1)
+            raise SystemExit(0)
+
+raise SystemExit("No unused RFC1918 /24 subnet is available for the AP.")
+PY
+)"
+
+export PISOWIFI_AUTO_SETUP=1
+export PISOWIFI_WAN_INTERFACE="${wan_if}"
+export PISOWIFI_LAN_INTERFACE="${lan_if}"
+export PISOWIFI_LAN_IP="${lan_ip}"
+export PISOWIFI_COIN_RELAY_ENABLED="${relay_enabled}"
+export PISOWIFI_GPIO_RELAY_LINE="${relay_line}"
+
+cd "${source_dir}"
+bash ./install.sh
+
+touch "${state_dir}/setup-complete"
+chmod 0600 "${state_dir}/setup-complete"
+systemctl disable pisowifi-image-firstboot.service
+
+echo "Piso WiFi first-boot setup completed."
+echo "AP gateway: ${lan_ip}"
+echo "Admin credential status is saved in ${credential_file}."

@@ -1,0 +1,15 @@
+[Unit]
+Description=Automatically configure Piso WiFi on first boot
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=!/var/lib/pisowifi-image/setup-complete
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pisowifi-image-firstboot
+Restart=on-failure
+RestartSec=60
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target
